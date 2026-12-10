@@ -38,7 +38,7 @@
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 13px;
     border-radius: 999px; border: 1px solid var(--border); background: var(--glass);
     backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: var(--text);
-    font-size: .8rem; font-weight: 500; cursor: pointer; white-space: nowrap;
+    font-size: .8rem; font-weight: 500; cursor: pointer; white-space: nowrap; min-height: 36px;
     transition: background .2s, border-color .2s, transform .14s; box-shadow: 0 6px 20px rgba(0,0,0,.35);
   }
   .btn:hover { border-color: var(--gold); background: rgba(246,211,121,.16); }
@@ -48,7 +48,7 @@
   .btn.icon-btn { padding: 8px 11px; min-width: 36px; }
   .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: rgba(246,211,121,.28); color: #ffe8a3; font-size: .7rem; font-weight: 600; }
   .music-pill { display: inline-flex; align-items: center; border-radius: 999px; border: 1px solid var(--border); background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
-  .music-pill button { border: none; background: transparent; color: var(--text); padding: 8px 11px; font-size: .8rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .music-pill button { border: none; background: transparent; color: var(--text); padding: 8px 11px; min-height: 36px; font-size: .8rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
   .music-pill button:hover { background: rgba(246,211,121,.16); }
   .music-pill button.active { background: rgba(246,211,121,.26); color: #fff8de; }
   .music-pill .sep { width: 1px; height: 18px; background: rgba(255,255,255,.15); }
@@ -116,22 +116,14 @@
   .drawer-header h2 { font-family: 'Cinzel', serif; font-size: 1rem; color: var(--gold); }
   .drawer-actions { padding: 11px 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border-bottom: 1px solid rgba(255,255,255,.08); }
   .drawer-actions .btn { width: 100%; padding: 9px; font-size: .77rem; }
-
-  /* Polaroid Frame Color Picker Bar */
   .frame-picker { padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.025); }
   .frame-picker-label { display: flex; justify-content: space-between; align-items: center; font-size: .72rem; color: var(--muted); margin-bottom: 7px; }
   .frame-picker-label strong { color: var(--gold); font-weight: 500; }
   .swatch-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .swatch {
-    width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.28);
-    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-    font-size: .72rem; background: #142038; color: #fff; transition: transform .15s, border-color .15s;
-    position: relative; overflow: hidden;
-  }
+  .swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.28); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: .72rem; background: #142038; color: #fff; transition: transform .15s, border-color .15s; position: relative; overflow: hidden; }
   .swatch:hover { transform: scale(1.12); }
   .swatch.active { border-color: var(--gold); box-shadow: 0 0 10px rgba(246,211,121,.7); transform: scale(1.12); }
   .swatch input[type="color"] { position: absolute; inset: -6px; width: 38px; height: 38px; opacity: 0; cursor: pointer; }
-
   .wish-box { padding: 11px 16px; border-bottom: 1px solid rgba(255,255,255,.08); display: none; flex-direction: column; gap: 8px; background: rgba(246,211,121,.05); }
   .wish-box.open { display: flex; }
   .wish-box input { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(246,211,121,.3); background: rgba(6,11,22,.72); color: var(--text); font-size: .85rem; outline: none; }
@@ -171,7 +163,7 @@
 </head>
 <body>
 <div id="canvas-container"></div>
-<audio id="bg-audio" preload="none" playsinline></audio>
+<audio id="bg-audio" preload="auto" playsinline webkit-playsinline></audio>
 
 <div class="ui-layer" id="ui-layer">
   <div class="header hideable">
@@ -180,18 +172,18 @@
   </div>
   <div class="top-bar">
     <div class="top-actions hideable">
-      <div class="music-pill" title="Real Recorded Christmas Music">
-        <button id="btn-music" title="Play / Mute"><span id="music-icon">🔇</span><span class="hide-mobile" id="music-text">Music</span></button>
+      <div class="music-pill" title="Christmas Playlist">
+        <button type="button" id="btn-music" title="Play / Mute"><span id="music-icon">🔇</span><span class="hide-mobile" id="music-text">Music</span></button>
         <span class="sep"></span>
-        <button id="btn-next-song" title="Next Track">⏭️</button>
+        <button type="button" id="btn-next-song" title="Next Song">⏭️</button>
         <span class="sep"></span>
-        <button id="btn-upload-audio" title="Load Own MP3">🎵</button>
+        <button type="button" id="btn-upload-audio" title="Load Own MP3s">🎵</button>
       </div>
-      <button class="btn" id="btn-reset" title="Recenter Tree (R)"><span>↺</span><span class="hide-mobile">Reset</span></button>
-      <button class="btn primary" id="btn-gallery" title="Manage Photos"><span>🖼️</span><span class="hide-mobile">Photos</span><span class="badge" id="photo-count">6</span></button>
-      <button class="btn" id="btn-camera" title="Hand Gestures"><span>🖐️</span><span class="hide-mobile">Gestures</span></button>
+      <button type="button" class="btn" id="btn-reset" title="Recenter Tree (R)"><span>↺</span><span class="hide-mobile">Reset</span></button>
+      <button type="button" class="btn primary" id="btn-gallery" title="Manage Photos"><span>🖼️</span><span class="hide-mobile">Photos</span><span class="badge" id="photo-count">6</span></button>
+      <button type="button" class="btn" id="btn-camera" title="Hand Gestures"><span>🖐️</span><span class="hide-mobile">Gestures</span></button>
     </div>
-    <button class="btn icon-btn" id="btn-toggle-ui" title="Hide / Show UI (H)">👁️</button>
+    <button type="button" class="btn icon-btn" id="btn-toggle-ui" title="Hide / Show UI (H)">👁️</button>
   </div>
 
   <div class="gesture-guide hideable">
@@ -204,13 +196,13 @@
   </div>
 
   <div class="mode-dock hideable">
-    <button class="btn active" id="mode-tree">🎄 Tree</button>
-    <button class="btn" id="mode-scatter">✨ Galaxy</button>
+    <button type="button" class="btn active" id="mode-tree">🎄 Tree</button>
+    <button type="button" class="btn" id="mode-scatter">✨ Galaxy</button>
     <div class="divider"></div>
-    <button class="btn" id="btn-prev-photo">◀</button>
-    <button class="btn" id="mode-focus">🖼️ View</button>
-    <button class="btn" id="btn-next-photo">▶</button>
-    <button class="btn" id="btn-portal">🌈 Gallery</button>
+    <button type="button" class="btn" id="btn-prev-photo">◀</button>
+    <button type="button" class="btn" id="mode-focus">🖼️ View</button>
+    <button type="button" class="btn" id="btn-next-photo">▶</button>
+    <button type="button" class="btn" id="btn-portal">🌈 Gallery</button>
   </div>
 </div>
 
@@ -224,13 +216,13 @@
   <div class="portal-header">
     <h2>✨ Memory Gallery</h2>
     <div class="portal-header-actions">
-      <button class="btn" id="portal-btn-upload">📤 Upload</button>
-      <button class="btn" id="portal-btn-auto">▶︎ Auto</button>
-      <button class="btn primary" id="portal-btn-back">🎄 Back to Tree</button>
+      <button type="button" class="btn" id="portal-btn-upload">📤 Upload</button>
+      <button type="button" class="btn" id="portal-btn-auto">▶︎ Auto</button>
+      <button type="button" class="btn primary" id="portal-btn-back">🎄 Back to Tree</button>
     </div>
   </div>
   <div class="portal-stage">
-    <button class="portal-nav prev" id="portal-prev">◀</button>
+    <button type="button" class="portal-nav prev" id="portal-prev">◀</button>
     <div class="portal-hero-wrap">
       <div class="portal-photo-frame" id="portal-photo-frame">
         <img id="portal-hero-img" alt="Holiday memory" />
@@ -238,7 +230,7 @@
       </div>
       <div class="portal-counter" id="portal-counter">1 / 6</div>
     </div>
-    <button class="portal-nav next" id="portal-next">▶</button>
+    <button type="button" class="portal-nav next" id="portal-next">▶</button>
   </div>
   <div class="portal-strip-wrap">
     <div class="portal-strip" id="portal-strip"></div>
@@ -258,10 +250,10 @@
 </div>
 
 <aside class="photo-drawer" id="photo-drawer">
-  <div class="drawer-header"><h2>Tree Photo Gallery</h2><button class="btn icon-btn" id="btn-close-drawer">✕</button></div>
+  <div class="drawer-header"><h2>Tree Photo Gallery</h2><button type="button" class="btn icon-btn" id="btn-close-drawer">✕</button></div>
   <div class="drawer-actions">
-    <button class="btn primary" id="btn-upload">📤 Upload Photos</button>
-    <button class="btn" id="btn-toggle-wish">✍️ Add Wish Card</button>
+    <button type="button" class="btn primary" id="btn-upload">📤 Upload Photos</button>
+    <button type="button" class="btn" id="btn-toggle-wish">✍️ Add Wish Card</button>
   </div>
   <div class="frame-picker">
     <div class="frame-picker-label"><span>Polaroid Frame Color</span><strong id="frame-mode-name">Random (8 Festive)</strong></div>
@@ -270,19 +262,19 @@
   <div class="wish-box" id="wish-box">
     <input type="text" id="wish-title" maxlength="26" placeholder="Card title (e.g., Merry Christmas!)" />
     <input type="text" id="wish-msg" maxlength="46" placeholder="Short note (e.g., Love from family)" />
-    <button class="btn primary" id="btn-add-wish">Hang Wish on Tree</button>
+    <button type="button" class="btn primary" id="btn-add-wish">Hang Wish on Tree</button>
   </div>
   <div class="drawer-grid" id="drawer-grid"></div>
   <div class="drawer-footer">
     <span id="drawer-capacity">6 / 36 slots used</span>
-    <button class="btn" id="btn-reset-samples" style="padding:6px 10px;font-size:.74rem;">Reset Defaults</button>
+    <button type="button" class="btn" id="btn-reset-samples" style="padding:6px 10px;font-size:.74rem;">Reset Defaults</button>
   </div>
 </aside>
 
 <div class="toast" id="toast"></div>
 <div id="drop-overlay"><div class="drop-box"><h2>Drop Photos Onto the Tree</h2><p>JPG, PNG, WebP, GIF — up to 36 photos</p></div></div>
 <input type="file" id="photo-input" accept="image/*" multiple />
-<input type="file" id="audio-input" accept="audio/*" />
+<input type="file" id="audio-input" accept="audio/*" multiple />
 
 <script type="module">
 import * as THREE from 'three';
@@ -298,7 +290,6 @@ const MAX_PHOTOS = 36, GROUND_Y = -7.2, TREE_Y_BASE = GROUND_Y + 1.15, TREE_H = 
 const DEFAULT_CAM = new THREE.Vector3(0, GROUND_Y + 8.6, isMobile ? 25.5 : 21.5);
 const DEFAULT_TGT = new THREE.Vector3(0, GROUND_Y + 6.9, 0);
 
-// 8 Festive Gradient Polaroid Frame Themes
 const FRAME_THEMES = [
   ['Aurora Teal',   '#0e3d3d', '#061a24'],
   ['Royal Violet',  '#2c1a54', '#110929'],
@@ -321,41 +312,115 @@ const state = {
 const $ = (id) => document.getElementById(id);
 const bgAudio = $('bg-audio'), uiLayer = $('ui-layer'), toastEl = $('toast');
 let toastT = null;
-const showToast = (m) => { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2800); };
+const showToast = (m) => { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2900); };
 
-// --- 1. REAL RECORDED CHRISTMAS MUSIC ---
+// --- 1. MOBILE-SAFE ORIGINAL CHRISTMAS PLAYLIST (LOCAL /music/ + APPLE ITUNES AUDIO) ---
+const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 const PLAYLIST = [
-  { title: 'Silent Night — USAF Singing Sergeants Choir', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Silent_Night_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3' },
-  { title: 'Jingle Bells — Piano & Glockenspiel', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Jingle_Bells_(ISRC_USUAN1100187).mp3' },
-  { title: 'We Wish You a Merry Christmas — Orchestra', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/We_Wish_you_a_Merry_Christmas_(ISRC_USUAN1100369).mp3' },
-  { title: 'Joy to the World — USAF Band', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Joy_to_the_World_-_Diplomats_-_United_States_Air_Force_Band.mp3' },
-  { title: 'Christmas Prelude — Concert Band', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Christmas_Prelude_-_Concert_Band_-_United_States_Air_Force_Band_of_Mid-America.mp3' },
-  { title: 'Silent Night — Acoustic Piano', url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Silent_Night_(ISRC_USUAN1100075).mp3' }
+  { title: 'All I Want for Christmas Is You — Mariah Carey', local: './music/song1.mp3', q: 'All I Want for Christmas Is You Mariah Carey', url: null },
+  { title: 'Last Christmas — Wham!', local: './music/song2.mp3', q: 'Last Christmas Wham', url: null },
+  { title: 'Jingle Bell Rock — Bobby Helms', local: './music/song3.mp3', q: 'Jingle Bell Rock Bobby Helms', url: null },
+  { title: "Rockin' Around the Christmas Tree — Brenda Lee", local: './music/song4.mp3', q: 'Rockin Around the Christmas Tree Brenda Lee', url: null },
+  { title: 'Santa Tell Me — Ariana Grande', local: './music/song5.mp3', q: 'Santa Tell Me Ariana Grande', url: null },
+  { title: "It's the Most Wonderful Time of the Year — Andy Williams", local: './music/song6.mp3', q: 'Its the Most Wonderful Time of the Year Andy Williams', url: null },
+  { title: 'Jingle Bells — Frank Sinatra', local: './music/song7.mp3', q: 'Jingle Bells Frank Sinatra', url: null }
 ];
-let trackIdx = 0, musicPlaying = false, customAudioUrl = null, customAudioTitle = '', failCount = 0;
-bgAudio.volume = 0.65;
+
+let trackIdx = 0, musicPlaying = false, pendingPlay = false, audioUnlocked = false;
+bgAudio.volume = 0.72;
 const syncMusicUI = () => { $('music-icon').textContent = musicPlaying ? '🔊' : '🔇'; $('music-text').textContent = musicPlaying ? 'Playing' : 'Music'; $('btn-music').classList.toggle('active', musicPlaying); };
-function playTrack(announce = true) {
-  const src = customAudioUrl || PLAYLIST[trackIdx].url, title = customAudioUrl ? customAudioTitle : PLAYLIST[trackIdx].title;
-  if (bgAudio.src !== src) bgAudio.src = src;
-  bgAudio.play().then(() => { musicPlaying = true; failCount = 0; syncMusicUI(); if (announce) showToast('♪ ' + title); })
-    .catch(() => { musicPlaying = false; syncMusicUI(); showToast('Tap 🔇 to play, or tap 🎵 to load your own MP3.'); });
+
+// Fetch official Apple iTunes AAC (.m4a) preview via CORS or JSONP fallback
+function fetchItunesPreview(query) {
+  const api = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=3`;
+  return fetch(api).then((r) => r.json()).then((d) => d?.results?.find((x) => x.previewUrl)?.previewUrl || null)
+    .catch(() => new Promise((resolve) => {
+      const cb = '_it' + Math.random().toString(36).slice(2);
+      const s = document.createElement('script');
+      const done = (val) => { delete window[cb]; s.remove(); resolve(val); };
+      window[cb] = (d) => done(d?.results?.find((x) => x.previewUrl)?.previewUrl || null);
+      s.onerror = () => done(null);
+      s.src = api + '&callback=' + cb;
+      document.head.appendChild(s);
+    }));
 }
-bgAudio.addEventListener('ended', () => { if (customAudioUrl) { bgAudio.currentTime = 0; bgAudio.play().catch(() => {}); } else { trackIdx = (trackIdx + 1) % PLAYLIST.length; playTrack(true); } });
-bgAudio.addEventListener('error', () => {
+
+async function resolveTrack(i) {
+  const tr = PLAYLIST[i]; if (!tr || tr.url) return tr?.url || null;
+  // 1) Check if user placed full-length ./music/songN.mp3 on their host
+  if (location.protocol.startsWith('http') && tr.local) {
+    try { const h = await fetch(tr.local, { method: 'HEAD' }); if (h.ok) { tr.url = tr.local; return tr.url; } } catch {}
+  }
+  // 2) Otherwise load official Apple .m4a stream (fast & native on iOS Safari + Android Chrome)
+  if (tr.q) tr.url = await fetchItunesPreview(tr.q);
+  return tr.url;
+}
+
+// Pre-resolve playlist right on page load so Play button is synchronous & instant on mobile!
+(async () => {
+  for (let i = 0; i < PLAYLIST.length; i++) {
+    await resolveTrack(i);
+    if (i === trackIdx && pendingPlay && PLAYLIST[i].url) {
+      pendingPlay = false; startResolvedTrack(true);
+    }
+  }
+})();
+
+function startResolvedTrack(announce = true) {
+  const tr = PLAYLIST[trackIdx];
+  if (!tr?.url) return false;
+  if (bgAudio.src !== tr.url) { bgAudio.src = tr.url; bgAudio.load(); }
+  const p = bgAudio.play();
+  if (p) {
+    p.then(() => { musicPlaying = true; syncMusicUI(); if (announce) showToast('♪ ' + tr.title); })
+      .catch(() => { musicPlaying = false; syncMusicUI(); showToast('Tap 🔇 once more to start audio'); });
+  }
+  return true;
+}
+
+function playTrackFromGesture(announce = true) {
+  // Synchronously unlock HTML5 audio inside the mobile user tap!
+  if (!audioUnlocked) {
+    audioUnlocked = true;
+    if (!PLAYLIST[trackIdx]?.url) {
+      bgAudio.src = SILENT_WAV;
+      bgAudio.play().then(() => bgAudio.pause()).catch(() => {});
+    }
+  }
+  if (PLAYLIST[trackIdx]?.url) {
+    pendingPlay = false;
+    startResolvedTrack(announce);
+  } else {
+    pendingPlay = true; musicPlaying = true; syncMusicUI();
+    showToast('Loading ♪ ' + PLAYLIST[trackIdx].title + '…');
+    resolveTrack(trackIdx).then((u) => {
+      if (!pendingPlay) return;
+      pendingPlay = false;
+      if (u) startResolvedTrack(true);
+      else { musicPlaying = false; syncMusicUI(); showToast('Song unavailable — tap ⏭️ or load MP3 (🎵)'); }
+    });
+  }
+}
+
+bgAudio.addEventListener('ended', () => {
   if (!musicPlaying) return;
-  if (customAudioUrl) customAudioUrl = null;
-  if (++failCount <= PLAYLIST.length) { trackIdx = (trackIdx + 1) % PLAYLIST.length; playTrack(false); }
-  else { musicPlaying = false; syncMusicUI(); showToast('Online audio blocked — tap 🎵 to play a local MP3!'); }
+  trackIdx = (trackIdx + 1) % PLAYLIST.length;
+  if (PLAYLIST[trackIdx]?.url) startResolvedTrack(true);
+  else resolveTrack(trackIdx).then((u) => { if (u && musicPlaying) startResolvedTrack(true); });
 });
-$('btn-music').onclick = () => { if (musicPlaying) { bgAudio.pause(); musicPlaying = false; syncMusicUI(); showToast('Music muted'); } else playTrack(true); };
-$('btn-next-song').onclick = () => { customAudioUrl = null; trackIdx = (trackIdx + 1) % PLAYLIST.length; playTrack(true); };
+
+$('btn-music').onclick = () => {
+  if (musicPlaying) { pendingPlay = false; bgAudio.pause(); musicPlaying = false; syncMusicUI(); showToast('Music muted'); }
+  else playTrackFromGesture(true);
+};
+$('btn-next-song').onclick = () => { trackIdx = (trackIdx + 1) % PLAYLIST.length; playTrackFromGesture(true); };
 $('btn-upload-audio').onclick = () => $('audio-input').click();
 $('audio-input').onchange = (e) => {
-  const f = e.target.files?.[0]; if (!f) return;
-  if (customAudioUrl) URL.revokeObjectURL(customAudioUrl);
-  customAudioUrl = URL.createObjectURL(f); customAudioTitle = f.name.replace(/\.[^/.]+$/, '');
-  e.target.value = ''; playTrack(true);
+  const files = Array.from(e.target.files || []); if (!files.length) return;
+  const startAt = PLAYLIST.length;
+  files.forEach((f) => PLAYLIST.push({ title: f.name.replace(/\.[^/.]+$/, ''), url: URL.createObjectURL(f) }));
+  trackIdx = startAt; e.target.value = '';
+  playTrackFromGesture(true);
 };
 
 // --- 2. THREE.JS SCENE, SKY PANORAMA & DANCING 3D AURORA ---
@@ -398,12 +463,12 @@ function createSkyTex() {
   sg.addColorStop(0, '#02050f'); sg.addColorStop(0.28, '#061126'); sg.addColorStop(0.6, '#0d2142'); sg.addColorStop(1, '#1e385f');
   ctx.fillStyle = sg; ctx.fillRect(0, 0, W, H);
   const sc = ['220,236,255','255,252,245','255,234,200','185,214,255'];
-  for (let i = 0; i < 700; i++) {
+  for (let i = 0; i < 680; i++) {
     ctx.fillStyle = `rgba(${sc[i % 4]},${0.25 + ((i * 17) % 10) * 0.07})`;
     ctx.beginPath(); ctx.arc((Math.sin(i * 127.1 + 0.5) * 0.5 + 0.5) * W, Math.pow(Math.sin(i * 311.7 + 1.2) * 0.5 + 0.5, 1.15) * H * 0.45, 0.45 + Math.pow((i % 13) / 13, 2) * 1.75, 0, 6.283); ctx.fill();
   }
-  for (let i = 0; i < 34; i++) {
-    const cx = (i / 34) * W + Math.sin(i * 7.3) * 40, cy = H * (0.17 + (i % 5) * 0.055), rx = 95 + (i % 4) * 52, ry = 18 + (i % 3) * 9;
+  for (let i = 0; i < 32; i++) {
+    const cx = (i / 32) * W + Math.sin(i * 7.3) * 40, cy = H * (0.17 + (i % 5) * 0.055), rx = 95 + (i % 4) * 52, ry = 18 + (i % 3) * 9;
     const cg = ctx.createRadialGradient(cx, cy - 4, 8, cx, cy, rx);
     cg.addColorStop(0, Math.abs(cx - W * 0.23) < 340 ? 'rgba(195,218,248,.16)' : 'rgba(62,92,138,.13)'); cg.addColorStop(1, 'rgba(15,25,45,0)');
     ctx.fillStyle = cg; ctx.save(); ctx.translate(cx, cy); ctx.scale(1, ry / rx); ctx.beginPath(); ctx.arc(0, 0, rx, 0, 6.283); ctx.fill(); ctx.restore();
@@ -811,21 +876,14 @@ function exitGallery() {
 const photoCards = [], photoHits = [];
 const frameBackMat = new THREE.MeshStandardMaterial({ color: 0xf8f3e9, roughness: 0.72 }), frameRimMat = new THREE.MeshStandardMaterial({ color: 0xe8bf62, roughness: 0.28, metalness: 0.82 });
 
-const shadeHex = (hex, f = 0.55) => {
-  const r = Math.round(parseInt(hex.slice(1,3),16)*f), g = Math.round(parseInt(hex.slice(3,5),16)*f), b = Math.round(parseInt(hex.slice(5,7),16)*f);
-  return '#' + [r,g,b].map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
-};
+const shadeHex = (hex, f = 0.55) => '#' + [1,3,5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0')).join('');
 const isLightHex = (hex) => !hex || hex[0] !== '#' ? true : (parseInt(hex.slice(1,3),16)*0.299 + parseInt(hex.slice(3,5),16)*0.587 + parseInt(hex.slice(5,7),16)*0.114) > 152;
 
 function getSelectedFrameColors() {
-  if (state.frameChoice === 'RANDOM') {
-    const [, a, b] = FRAME_THEMES[Math.floor(Math.random() * FRAME_THEMES.length)];
-    return [a, b];
-  }
+  if (state.frameChoice === 'RANDOM') { const [, a, b] = FRAME_THEMES[Math.floor(Math.random() * FRAME_THEMES.length)]; return [a, b]; }
   if (state.frameChoice === 'CLASSIC') return ['#fcf8f0', '#e8decb'];
   if (state.frameChoice === 'CUSTOM') return [state.customHex, shadeHex(state.customHex, 0.58)];
-  const [, a, b] = FRAME_THEMES[Number(state.frameChoice)] || FRAME_THEMES[0];
-  return [a, b];
+  const [, a, b] = FRAME_THEMES[Number(state.frameChoice)] || FRAME_THEMES[0]; return [a, b];
 }
 
 function buildFrameSwatches() {
@@ -898,7 +956,6 @@ function addPhoto(url, label = 'Photo', colA = null, colB = null, fallbackEmoji 
       layoutPhotos(); renderPhotoUIs(); res(g);
     };
     new THREE.TextureLoader().load(url, (tex) => build(tex, url), undefined, () => {
-      // Graceful fallback card if ./photos/baseN.jpg hasn't been added to /photos yet
       const fb = makeCardUrl(fallbackEmoji, label, 'Add ' + url.replace('./', ''), colA || '#143f2c', colB || '#081e14');
       new THREE.TextureLoader().load(fb, (tex) => build(tex, fb));
     });
@@ -930,7 +987,6 @@ function removePhoto(idx) {
 }
 function clearPhotos() { while (photoCards.length) disposeCard(photoCards.pop()); photoHits.length = 0; state.focusedIndex = 0; }
 
-// 6 Default Photos from ./photos/base1.jpg .. ./photos/base6.jpg
 async function loadStarters() {
   clearPhotos();
   const defaults = [
@@ -966,7 +1022,7 @@ function renderPhotoUIs() {
     const el = document.createElement('div');
     el.className = 'thumb-card' + (state.focusedIndex === i && (state.mode === 'FOCUS' || state.mode === 'GALLERY') ? ' active' : '');
     if (c.userData.colA) el.style.borderColor = state.focusedIndex === i ? 'var(--gold)' : c.userData.colA;
-    el.innerHTML = `<img src="${c.userData.thumbUrl}" alt="" /><div class="thumb-label"></div><button class="thumb-delete">✕</button>`;
+    el.innerHTML = `<img src="${c.userData.thumbUrl}" alt="" /><div class="thumb-label"></div><button type="button" class="thumb-delete">✕</button>`;
     el.querySelector('.thumb-label').textContent = c.userData.label;
     el.querySelector('.thumb-delete').onclick = (e) => { e.stopPropagation(); removePhoto(i); };
     el.onclick = () => { state.focusedIndex = i; setMode('FOCUS'); if (isMobile) $('photo-drawer').classList.remove('open'); renderPhotoUIs(); };
@@ -974,7 +1030,7 @@ function renderPhotoUIs() {
 
     const th = document.createElement('div');
     th.className = 'portal-thumb' + (i === state.focusedIndex ? ' active' : '');
-    th.innerHTML = `<img src="${c.userData.thumbUrl}" alt="" /><button class="portal-thumb-del">✕</button>`;
+    th.innerHTML = `<img src="${c.userData.thumbUrl}" alt="" /><button type="button" class="portal-thumb-del">✕</button>`;
     th.querySelector('.portal-thumb-del').onclick = (e) => { e.stopPropagation(); removePhoto(i); };
     th.onclick = () => { state.focusedIndex = i; renderPhotoUIs(); };
     $('portal-strip').appendChild(th);
