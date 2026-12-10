@@ -163,7 +163,7 @@
 </head>
 <body>
 <div id="canvas-container"></div>
-<audio id="bg-audio" preload="auto" playsinline webkit-playsinline></audio>
+<audio id="bg-audio" preload="metadata" playsinline webkit-playsinline></audio>
 
 <div class="ui-layer" id="ui-layer">
   <div class="header hideable">
@@ -172,12 +172,12 @@
   </div>
   <div class="top-bar">
     <div class="top-actions hideable">
-      <div class="music-pill" title="Christmas Playlist">
+      <div class="music-pill" title="Christmas Music (/music/song1.mp3–song7.mp3)">
         <button type="button" id="btn-music" title="Play / Mute"><span id="music-icon">🔇</span><span class="hide-mobile" id="music-text">Music</span></button>
         <span class="sep"></span>
         <button type="button" id="btn-next-song" title="Next Song">⏭️</button>
         <span class="sep"></span>
-        <button type="button" id="btn-upload-audio" title="Load Own MP3s">🎵</button>
+        <button type="button" id="btn-upload-audio" title="Load MP3s from Device">🎵</button>
       </div>
       <button type="button" class="btn" id="btn-reset" title="Recenter Tree (R)"><span>↺</span><span class="hide-mobile">Reset</span></button>
       <button type="button" class="btn primary" id="btn-gallery" title="Manage Photos"><span>🖼️</span><span class="hide-mobile">Photos</span><span class="badge" id="photo-count">6</span></button>
@@ -314,90 +314,42 @@ const bgAudio = $('bg-audio'), uiLayer = $('ui-layer'), toastEl = $('toast');
 let toastT = null;
 const showToast = (m) => { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2900); };
 
-// --- 1. MOBILE-SAFE ORIGINAL CHRISTMAS PLAYLIST (LOCAL /music/ + APPLE ITUNES AUDIO) ---
-const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+// --- 1. LOCAL MP3 CHRISTMAS PLAYLIST (./music/song1.mp3 .. ./music/song7.mp3) ---
 const PLAYLIST = [
-  { title: 'All I Want for Christmas Is You — Mariah Carey', local: './music/song1.mp3', q: 'All I Want for Christmas Is You Mariah Carey', url: null },
-  { title: 'Last Christmas — Wham!', local: './music/song2.mp3', q: 'Last Christmas Wham', url: null },
-  { title: 'Jingle Bell Rock — Bobby Helms', local: './music/song3.mp3', q: 'Jingle Bell Rock Bobby Helms', url: null },
-  { title: "Rockin' Around the Christmas Tree — Brenda Lee", local: './music/song4.mp3', q: 'Rockin Around the Christmas Tree Brenda Lee', url: null },
-  { title: 'Santa Tell Me — Ariana Grande', local: './music/song5.mp3', q: 'Santa Tell Me Ariana Grande', url: null },
-  { title: "It's the Most Wonderful Time of the Year — Andy Williams", local: './music/song6.mp3', q: 'Its the Most Wonderful Time of the Year Andy Williams', url: null },
-  { title: 'Jingle Bells — Frank Sinatra', local: './music/song7.mp3', q: 'Jingle Bells Frank Sinatra', url: null }
+  { title: 'All I Want for Christmas Is You', url: './music/song1.mp3' },
+  { title: 'Last Christmas', url: './music/song2.mp3' },
+  { title: 'Jingle Bell Rock', url: './music/song3.mp3' },
+  { title: "Rockin' Around the Christmas Tree", url: './music/song4.mp3' },
+  { title: 'Santa Tell Me', url: './music/song5.mp3' },
+  { title: "It's the Most Wonderful Time of the Year", url: './music/song6.mp3' },
+  { title: 'Jingle Bells', url: './music/song7.mp3' }
 ];
 
-let trackIdx = 0, musicPlaying = false, pendingPlay = false, audioUnlocked = false;
+let trackIdx = 0, musicPlaying = false, failCount = 0;
 bgAudio.volume = 0.72;
-const syncMusicUI = () => { $('music-icon').textContent = musicPlaying ? '🔊' : '🔇'; $('music-text').textContent = musicPlaying ? 'Playing' : 'Music'; $('btn-music').classList.toggle('active', musicPlaying); };
+bgAudio.src = PLAYLIST[0].url;
 
-// Fetch official Apple iTunes AAC (.m4a) preview via CORS or JSONP fallback
-function fetchItunesPreview(query) {
-  const api = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=3`;
-  return fetch(api).then((r) => r.json()).then((d) => d?.results?.find((x) => x.previewUrl)?.previewUrl || null)
-    .catch(() => new Promise((resolve) => {
-      const cb = '_it' + Math.random().toString(36).slice(2);
-      const s = document.createElement('script');
-      const done = (val) => { delete window[cb]; s.remove(); resolve(val); };
-      window[cb] = (d) => done(d?.results?.find((x) => x.previewUrl)?.previewUrl || null);
-      s.onerror = () => done(null);
-      s.src = api + '&callback=' + cb;
-      document.head.appendChild(s);
-    }));
-}
+const syncMusicUI = () => {
+  $('music-icon').textContent = musicPlaying ? '🔊' : '🔇';
+  $('music-text').textContent = musicPlaying ? 'Playing' : 'Music';
+  $('btn-music').classList.toggle('active', musicPlaying);
+};
 
-async function resolveTrack(i) {
-  const tr = PLAYLIST[i]; if (!tr || tr.url) return tr?.url || null;
-  // 1) Check if user placed full-length ./music/songN.mp3 on their host
-  if (location.protocol.startsWith('http') && tr.local) {
-    try { const h = await fetch(tr.local, { method: 'HEAD' }); if (h.ok) { tr.url = tr.local; return tr.url; } } catch {}
+function playTrack(announce = true, forceReload = false) {
+  const tr = PLAYLIST[trackIdx]; if (!tr) return;
+  if (forceReload || !bgAudio.src.endsWith(tr.url.replace('./', ''))) {
+    bgAudio.src = tr.url;
   }
-  // 2) Otherwise load official Apple .m4a stream (fast & native on iOS Safari + Android Chrome)
-  if (tr.q) tr.url = await fetchItunesPreview(tr.q);
-  return tr.url;
-}
-
-// Pre-resolve playlist right on page load so Play button is synchronous & instant on mobile!
-(async () => {
-  for (let i = 0; i < PLAYLIST.length; i++) {
-    await resolveTrack(i);
-    if (i === trackIdx && pendingPlay && PLAYLIST[i].url) {
-      pendingPlay = false; startResolvedTrack(true);
-    }
-  }
-})();
-
-function startResolvedTrack(announce = true) {
-  const tr = PLAYLIST[trackIdx];
-  if (!tr?.url) return false;
-  if (bgAudio.src !== tr.url) { bgAudio.src = tr.url; bgAudio.load(); }
   const p = bgAudio.play();
   if (p) {
-    p.then(() => { musicPlaying = true; syncMusicUI(); if (announce) showToast('♪ ' + tr.title); })
-      .catch(() => { musicPlaying = false; syncMusicUI(); showToast('Tap 🔇 once more to start audio'); });
-  }
-  return true;
-}
-
-function playTrackFromGesture(announce = true) {
-  // Synchronously unlock HTML5 audio inside the mobile user tap!
-  if (!audioUnlocked) {
-    audioUnlocked = true;
-    if (!PLAYLIST[trackIdx]?.url) {
-      bgAudio.src = SILENT_WAV;
-      bgAudio.play().then(() => bgAudio.pause()).catch(() => {});
-    }
-  }
-  if (PLAYLIST[trackIdx]?.url) {
-    pendingPlay = false;
-    startResolvedTrack(announce);
-  } else {
-    pendingPlay = true; musicPlaying = true; syncMusicUI();
-    showToast('Loading ♪ ' + PLAYLIST[trackIdx].title + '…');
-    resolveTrack(trackIdx).then((u) => {
-      if (!pendingPlay) return;
-      pendingPlay = false;
-      if (u) startResolvedTrack(true);
-      else { musicPlaying = false; syncMusicUI(); showToast('Song unavailable — tap ⏭️ or load MP3 (🎵)'); }
+    p.then(() => {
+      musicPlaying = true; failCount = 0; syncMusicUI();
+      if (announce) showToast('♪ ' + tr.title);
+    }).catch((err) => {
+      if (err?.name === 'NotAllowedError') {
+        musicPlaying = false; syncMusicUI();
+        showToast('Tap 🔇 again to start music');
+      }
     });
   }
 }
@@ -405,22 +357,40 @@ function playTrackFromGesture(announce = true) {
 bgAudio.addEventListener('ended', () => {
   if (!musicPlaying) return;
   trackIdx = (trackIdx + 1) % PLAYLIST.length;
-  if (PLAYLIST[trackIdx]?.url) startResolvedTrack(true);
-  else resolveTrack(trackIdx).then((u) => { if (u && musicPlaying) startResolvedTrack(true); });
+  playTrack(true, true);
+});
+
+bgAudio.addEventListener('error', () => {
+  if (!musicPlaying && bgAudio.paused && failCount === 0) return;
+  failCount++;
+  if (failCount < PLAYLIST.length) {
+    trackIdx = (trackIdx + 1) % PLAYLIST.length;
+    playTrack(false, true);
+  } else {
+    musicPlaying = false; failCount = 0; syncMusicUI();
+    showToast('Put song1.mp3–song7.mp3 in /music/ or tap 🎵 to load MP3s');
+  }
 });
 
 $('btn-music').onclick = () => {
-  if (musicPlaying) { pendingPlay = false; bgAudio.pause(); musicPlaying = false; syncMusicUI(); showToast('Music muted'); }
-  else playTrackFromGesture(true);
+  if (musicPlaying) {
+    bgAudio.pause(); musicPlaying = false; syncMusicUI(); showToast('Music muted');
+  } else {
+    musicPlaying = true; failCount = 0; playTrack(true, false);
+  }
 };
-$('btn-next-song').onclick = () => { trackIdx = (trackIdx + 1) % PLAYLIST.length; playTrackFromGesture(true); };
+$('btn-next-song').onclick = () => {
+  musicPlaying = true; failCount = 0;
+  trackIdx = (trackIdx + 1) % PLAYLIST.length;
+  playTrack(true, true);
+};
 $('btn-upload-audio').onclick = () => $('audio-input').click();
 $('audio-input').onchange = (e) => {
   const files = Array.from(e.target.files || []); if (!files.length) return;
   const startAt = PLAYLIST.length;
   files.forEach((f) => PLAYLIST.push({ title: f.name.replace(/\.[^/.]+$/, ''), url: URL.createObjectURL(f) }));
-  trackIdx = startAt; e.target.value = '';
-  playTrackFromGesture(true);
+  trackIdx = startAt; musicPlaying = true; failCount = 0; e.target.value = '';
+  playTrack(true, true);
 };
 
 // --- 2. THREE.JS SCENE, SKY PANORAMA & DANCING 3D AURORA ---
