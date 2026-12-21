@@ -465,6 +465,7 @@ renderer.toneMappingExposure = 1.08;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 $('canvas-container').appendChild(renderer.domElement);
+const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 window.__luminaStage = 'renderer-mounted';
 
 renderer.domElement.addEventListener('webglcontextlost', (e) => {
@@ -766,17 +767,25 @@ function getTerrainHeight(x, z) {
   return GROUND_Y + drift * onPath * Math.max(-0.15, w);
 }
 
-const createPebbleColor = (seed) => ['#596678', '#6e7d90', '#4b5869', '#7f8ea2', '#606c7c'][Math.abs(Math.floor(seed)) % 5];
+// Lightweight 1024x1024 RGB splatmap (R = main streets & plaza, G = house walkways, B = warm tree glow)
+function createGroundSplatMap() {
+  const S = 1024, span = 136, toPx = (v) => ((v / span) + 0.5) * S;
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, S, S);
+  ctx.globalCompositeOperation = 'screen';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
 
-function createSnowGroundTex() {
-  const S = 2048, sc = S / 1024, c = document.createElement('canvas'); c.width = S; c.height = S;
-  const ctx = c.getContext('2d'), span = 136, toPx = (v) => ((v / span) + 0.5) * S;
-  const bg = ctx.createRadialGradient(S / 2, S / 2, 30 * sc, S / 2, S / 2, S * 0.52);
-  bg.addColorStop(0, '#dde9f8'); bg.addColorStop(0.35, '#c6d8ee'); bg.addColorStop(0.7, '#95aecf'); bg.addColorStop(1, '#334866');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, S, S);
-  const drawPath = (pts) => {
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    // Soft feathered slate mortar bed (no bright white circles/steps)
+  // Green channel: narrow curving house walkways
+  HOUSE_PATHS.forEach((pts) => {
+    ctx.beginPath();
+    pts.forEach(([x, z], idx) => idx ? ctx.lineTo(toPx(x), toPx(z)) : ctx.moveTo(toPx(x), toPx(z)));
+    ctx.strokeStyle = 'rgba(0,255,0,0.40)'; ctx.lineWidth = 14.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,255,0,0.98)'; ctx.lineWidth = 10.5; ctx.stroke();
+  });
+
+  // Red channel: 4 curving main streets fading naturally toward the horizon
+  const drawMainRoadMask = (pts) => {
     for (let i = 0; i < pts.length - 1; i++) {
       const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
       const d = Math.hypot((x1 + x2) * 0.5, (z1 + z2) * 0.5);
@@ -784,203 +793,194 @@ function createSnowGroundTex() {
       if (fade <= 0.02) continue;
       const wScale = 0.45 + fade * 0.55;
       ctx.beginPath(); ctx.moveTo(toPx(x1), toPx(z1)); ctx.lineTo(toPx(x2), toPx(z2));
-      ctx.strokeStyle = `rgba(74,88,108,${(0.32 * fade).toFixed(3)})`; ctx.lineWidth = 31 * sc * wScale; ctx.stroke();
-      ctx.strokeStyle = `rgba(58,69,86,${(0.92 * fade).toFixed(3)})`; ctx.lineWidth = 23 * sc * wScale; ctx.stroke();
-    }
-    // Densely packed natural rounded river/pebble stones
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
-      const d = Math.hypot((x1 + x2) * 0.5, (z1 + z2) * 0.5);
-      const fade = 1 - THREE.MathUtils.smoothstep(d, 32, 66);
-      if (fade <= 0.02) continue;
-      const wScale = 0.45 + fade * 0.55;
-      const segDx = x2 - x1, segDz = z2 - z1, segLen = Math.hypot(segDx, segDz) || 1;
-      const nx = -segDz / segLen, nz = segDx / segLen;
-      const rows = 4;
-      for (let s = 0; s < rows; s++) {
-        const t = (s + 0.5) / rows;
-        const bx = THREE.MathUtils.lerp(x1, x2, t), bz = THREE.MathUtils.lerp(z1, z2, t);
-        const across = 5;
-        for (let r = 0; r < across; r++) {
-          const lat = ((r / (across - 1)) - 0.5) * 3.1 * wScale;
-          const jSeed = i * 31 + s * 13 + r * 7;
-          const px = toPx(bx + nx * (lat + Math.sin(jSeed * 1.7) * 0.16));
-          const py = toPx(bz + nz * (lat + Math.cos(jSeed * 2.3) * 0.16));
-          const rx = (2.6 + ((jSeed * 11) & 3) * 0.55) * sc * wScale;
-          const ry = (2.0 + ((jSeed * 7) & 3) * 0.45) * sc * wScale;
-          const col = createPebbleColor(jSeed);
-          ctx.save(); ctx.globalAlpha = fade * (0.86 + ((jSeed % 3) * 0.05));
-          ctx.fillStyle = col;
-          ctx.strokeStyle = 'rgba(28,36,48,0.55)'; ctx.lineWidth = 0.7 * sc;
-          ctx.beginPath(); ctx.ellipse(px, py, rx, ry, Math.sin(jSeed) * 1.2, 0, 6.283); ctx.fill(); ctx.stroke();
-          ctx.restore();
-        }
-      }
+      ctx.strokeStyle = `rgba(255,0,0,${(0.36 * fade).toFixed(3)})`; ctx.lineWidth = 31 * wScale; ctx.stroke();
+      ctx.strokeStyle = `rgba(255,0,0,${(0.98 * fade).toFixed(3)})`; ctx.lineWidth = 23 * wScale; ctx.stroke();
     }
   };
-  const drawHousePebblePath = (pts, hIdx) => {
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath();
-    pts.forEach(([x, z], idx) => idx ? ctx.lineTo(toPx(x), toPx(z)) : ctx.moveTo(toPx(x), toPx(z)));
-    ctx.strokeStyle = 'rgba(74,88,108,0.28)'; ctx.lineWidth = 14.5 * sc; ctx.stroke();
-    ctx.strokeStyle = 'rgba(56,67,84,0.88)'; ctx.lineWidth = 10.5 * sc; ctx.stroke();
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
-      const segDx = x2 - x1, segDz = z2 - z1, segLen = Math.hypot(segDx, segDz) || 1;
-      const nx = -segDz / segLen, nz = segDx / segLen;
-      for (let s = 0; s < 3; s++) {
-        const t = (s + 0.5) / 3;
-        const bx = THREE.MathUtils.lerp(x1, x2, t), bz = THREE.MathUtils.lerp(z1, z2, t);
-        for (let r = 0; r < 3; r++) {
-          const lat = ((r / 2) - 0.5) * 0.85;
-          const jSeed = hIdx * 97 + i * 29 + s * 11 + r * 5;
-          const px = toPx(bx + nx * (lat + Math.sin(jSeed * 1.9) * 0.1));
-          const py = toPx(bz + nz * (lat + Math.cos(jSeed * 2.1) * 0.1));
-          const rx = (1.6 + ((jSeed * 7) & 3) * 0.35) * sc;
-          const ry = (1.25 + ((jSeed * 13) & 3) * 0.28) * sc;
-          ctx.fillStyle = createPebbleColor(jSeed);
-          ctx.strokeStyle = 'rgba(26,34,46,0.55)'; ctx.lineWidth = 0.6 * sc;
-          ctx.beginPath(); ctx.ellipse(px, py, rx, ry, Math.sin(jSeed) * 1.1, 0, 6.283); ctx.fill(); ctx.stroke();
-        }
-      }
-    }
-  };
-  HOUSE_PATHS.forEach(drawHousePebblePath);
-
   const pS = [], pN = [], pE = [], pW = [];
   for (let d = 6; d <= 68; d += 2.6) { pS.push([streetX(d), d]); pN.push([streetX(-d), -d]); pE.push([d, streetZ(d)]); pW.push([-d, streetZ(-d)]); }
-  drawPath(pS); drawPath(pN); drawPath(pE); drawPath(pW);
+  drawMainRoadMask(pS); drawMainRoadMask(pN); drawMainRoadMask(pE); drawMainRoadMask(pW);
 
+  // Red channel: central circular village plaza
   const cx = S / 2, cy = S / 2, pR = (8.2 / span) * S;
-  const edgeSoft = ctx.createRadialGradient(cx, cy, pR * 0.92, cx, cy, pR * 1.09);
-  edgeSoft.addColorStop(0, 'rgba(72,84,104,0.92)'); edgeSoft.addColorStop(0.65, 'rgba(130,150,178,0.4)'); edgeSoft.addColorStop(1, 'rgba(198,216,238,0)');
-  ctx.fillStyle = edgeSoft; ctx.beginPath(); ctx.arc(cx, cy, pR * 1.09, 0, 6.283); ctx.fill();
-  ctx.fillStyle = '#3b4658'; ctx.beginPath(); ctx.arc(cx, cy, pR, 0, 6.283); ctx.fill();
-  for (let ring = 1; ring <= 10; ring++) {
-    const rr = (ring / 10.3) * pR, st = Math.max(10, ring * 11);
-    for (let k = 0; k < st; k++) {
-      const jSeed = ring * 43 + k * 17;
-      const a = (k / st) * 6.283 + ring * 0.19 + Math.sin(jSeed) * 0.03;
-      const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr;
-      const rx = (3.4 + (jSeed % 3) * 0.6) * sc, ry = (2.6 + ((jSeed + 1) % 3) * 0.5) * sc;
-      ctx.fillStyle = createPebbleColor(jSeed);
-      ctx.strokeStyle = 'rgba(26,34,46,0.52)'; ctx.lineWidth = 0.8 * sc;
-      ctx.beginPath(); ctx.ellipse(px, py, rx, ry, a + Math.sin(jSeed) * 0.3, 0, 6.283); ctx.fill(); ctx.stroke();
-    }
-  }
-  const tg = ctx.createRadialGradient(cx, cy, 4 * sc, cx, cy, pR * 1.15);
-  tg.addColorStop(0, 'rgba(255,210,130,.34)'); tg.addColorStop(1, 'rgba(255,190,105,0)');
-  ctx.fillStyle = tg; ctx.beginPath(); ctx.arc(cx, cy, pR * 1.15, 0, 6.283); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,.55)';
-  for (let i = 0; i < 2400; i++) ctx.fillRect((Math.sin(i * 191.3) * 0.5 + 0.5) * S, (Math.cos(i * 277.9) * 0.5 + 0.5) * S, 1.3 * sc, 1.3 * sc);
-  // Soft outer mist veil so roads & snow dissolve naturally toward the horizon
-  const mist = ctx.createRadialGradient(cx, cy, (38 / span) * S, cx, cy, S * 0.5);
-  mist.addColorStop(0, 'rgba(18,32,56,0)');
-  mist.addColorStop(0.65, 'rgba(30,48,78,0.42)');
-  mist.addColorStop(1, 'rgba(11,23,44,0.88)');
-  ctx.fillStyle = mist; ctx.fillRect(0, 0, S, S);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); return t;
+  const edgeSoft = ctx.createRadialGradient(cx, cy, pR * 0.92, cx, cy, pR * 1.1);
+  edgeSoft.addColorStop(0, 'rgba(255,0,0,1)');
+  edgeSoft.addColorStop(1, 'rgba(255,0,0,0)');
+  ctx.fillStyle = edgeSoft; ctx.beginPath(); ctx.arc(cx, cy, pR * 1.1, 0, 6.283); ctx.fill();
+  ctx.fillStyle = '#ff0000'; ctx.beginPath(); ctx.arc(cx, cy, pR * 0.96, 0, 6.283); ctx.fill();
+
+  // Blue channel: warm golden pool radiating from the Christmas tree
+  const tg = ctx.createRadialGradient(cx, cy, 4, cx, cy, pR * 1.28);
+  tg.addColorStop(0, 'rgba(0,0,255,1)');
+  tg.addColorStop(1, 'rgba(0,0,255,0)');
+  ctx.fillStyle = tg; ctx.beginPath(); ctx.arc(cx, cy, pR * 1.28, 0, 6.283); ctx.fill();
+
+  ctx.globalCompositeOperation = 'source-over';
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = maxAniso;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  return t;
 }
 
-function createSnowBumpRoughMaps() {
-  const S = 1024, span = 136, toPx = (v) => ((v / span) + 0.5) * S;
-  const bc = document.createElement('canvas'); bc.width = S; bc.height = S; const bCtx = bc.getContext('2d');
-  const rc = document.createElement('canvas'); rc.width = S; rc.height = S; const rCtx = rc.getContext('2d');
-  bCtx.fillStyle = '#808080'; bCtx.fillRect(0, 0, S, S);
-  rCtx.fillStyle = '#ebebeb'; rCtx.fillRect(0, 0, S, S); // Powdery snow (~0.92 roughness)
-  for (let i = 0; i < 2800; i++) {
-    const x = (Math.sin(i * 73.7) * 0.5 + 0.5) * S, y = (Math.cos(i * 139.1) * 0.5 + 0.5) * S, rad = 4 + (i % 9) * 2.4;
-    const v = 115 + (i % 34);
-    bCtx.fillStyle = `rgba(${v},${v},${v},0.16)`; bCtx.beginPath(); bCtx.arc(x, y, rad, 0, 6.283); bCtx.fill();
+// Tileable fine powdery snow micro-bump for benches, lamp caps & outer pine snow
+function createSnowMicroBumpTex() {
+  const S = 256, c = document.createElement('canvas'); c.width = S; c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, S, S);
+  for (let i = 0; i < 1600; i++) {
+    const x = (Math.sin(i * 73.7) * 0.5 + 0.5) * S, y = (Math.cos(i * 139.1) * 0.5 + 0.5) * S;
+    const rad = 2 + (i % 7) * 1.6, v = 104 + (i % 52);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.18)`;
+    ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.283); ctx.fill();
   }
-  const drawMaskPath = (pts) => {
-    bCtx.lineCap = rCtx.lineCap = 'round'; bCtx.lineJoin = rCtx.lineJoin = 'round';
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
-      const d = Math.hypot((x1 + x2) * 0.5, (z1 + z2) * 0.5);
-      const fade = 1 - THREE.MathUtils.smoothstep(d, 32, 66);
-      if (fade <= 0.02) continue;
-      const wScale = 0.45 + fade * 0.55;
-      bCtx.beginPath(); rCtx.beginPath();
-      bCtx.moveTo(toPx(x1), toPx(z1)); bCtx.lineTo(toPx(x2), toPx(z2));
-      rCtx.moveTo(toPx(x1), toPx(z1)); rCtx.lineTo(toPx(x2), toPx(z2));
-      bCtx.strokeStyle = `rgba(90,90,90,${fade.toFixed(3)})`; bCtx.lineWidth = 23 * wScale; bCtx.stroke();
-      rCtx.strokeStyle = `rgba(112,112,112,${fade.toFixed(3)})`; rCtx.lineWidth = 23 * wScale; rCtx.stroke();
-      const segDx = x2 - x1, segDz = z2 - z1, segLen = Math.hypot(segDx, segDz) || 1;
-      const nx = -segDz / segLen, nz = segDx / segLen;
-      for (let s = 0; s < 4; s++) {
-        const t = (s + 0.5) / 4;
-        const bx = THREE.MathUtils.lerp(x1, x2, t), bz = THREE.MathUtils.lerp(z1, z2, t);
-        for (let r = 0; r < 5; r++) {
-          const lat = ((r / 4) - 0.5) * 3.1 * wScale;
-          const jSeed = i * 31 + s * 13 + r * 7;
-          const px = toPx(bx + nx * (lat + Math.sin(jSeed * 1.7) * 0.16));
-          const py = toPx(bz + nz * (lat + Math.cos(jSeed * 2.3) * 0.16));
-          bCtx.fillStyle = `rgba(210,210,210,${(fade * 0.9).toFixed(3)})`;
-          bCtx.beginPath(); bCtx.ellipse(px, py, (2.6 + ((jSeed * 11) & 3) * 0.5) * wScale, (2.0 + ((jSeed * 7) & 3) * 0.4) * wScale, Math.sin(jSeed) * 1.2, 0, 6.283); bCtx.fill();
-        }
-      }
-    }
-  };
-  const drawHouseMaskPath = (pts, hIdx) => {
-    bCtx.lineCap = rCtx.lineCap = 'round'; bCtx.lineJoin = rCtx.lineJoin = 'round';
-    bCtx.beginPath(); rCtx.beginPath();
-    pts.forEach(([x, z], idx) => {
-      if (idx) { bCtx.lineTo(toPx(x), toPx(z)); rCtx.lineTo(toPx(x), toPx(z)); }
-      else { bCtx.moveTo(toPx(x), toPx(z)); rCtx.moveTo(toPx(x), toPx(z)); }
-    });
-    bCtx.strokeStyle = 'rgba(92,92,92,0.95)'; bCtx.lineWidth = 10.5; bCtx.stroke();
-    rCtx.strokeStyle = 'rgba(116,116,116,0.95)'; rCtx.lineWidth = 10.5; rCtx.stroke();
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
-      const segDx = x2 - x1, segDz = z2 - z1, segLen = Math.hypot(segDx, segDz) || 1;
-      const nx = -segDz / segLen, nz = segDx / segLen;
-      for (let s = 0; s < 3; s++) {
-        const t = (s + 0.5) / 3;
-        const bx = THREE.MathUtils.lerp(x1, x2, t), bz = THREE.MathUtils.lerp(z1, z2, t);
-        for (let r = 0; r < 3; r++) {
-          const lat = ((r / 2) - 0.5) * 0.85;
-          const jSeed = hIdx * 97 + i * 29 + s * 11 + r * 5;
-          const px = toPx(bx + nx * (lat + Math.sin(jSeed * 1.9) * 0.1));
-          const py = toPx(bz + nz * (lat + Math.cos(jSeed * 2.1) * 0.1));
-          bCtx.fillStyle = 'rgba(208,208,208,0.88)';
-          bCtx.beginPath(); bCtx.ellipse(px, py, 1.55 + ((jSeed * 7) & 3) * 0.3, 1.2 + ((jSeed * 13) & 3) * 0.25, Math.sin(jSeed) * 1.1, 0, 6.283); bCtx.fill();
-        }
-      }
-    }
-  };
-  HOUSE_PATHS.forEach(drawHouseMaskPath);
-
-  const pS = [], pN = [], pE = [], pW = [];
-  for (let d = 6; d <= 68; d += 2.6) { pS.push([streetX(d), d]); pN.push([streetX(-d), -d]); pE.push([d, streetZ(d)]); pW.push([-d, streetZ(-d)]); }
-  drawMaskPath(pS); drawMaskPath(pN); drawMaskPath(pE); drawMaskPath(pW);
-  const cx = S / 2, cy = S / 2, pR = (8.2 / span) * S;
-  bCtx.fillStyle = '#565656'; bCtx.beginPath(); bCtx.arc(cx, cy, pR, 0, 6.283); bCtx.fill();
-  rCtx.fillStyle = '#6c6c6c'; rCtx.beginPath(); rCtx.arc(cx, cy, pR, 0, 6.283); rCtx.fill();
-  for (let ring = 1; ring <= 10; ring++) {
-    const rr = (ring / 10.3) * pR, st = Math.max(10, ring * 11);
-    for (let k = 0; k < st; k++) {
-      const jSeed = ring * 43 + k * 17;
-      const a = (k / st) * 6.283 + ring * 0.19 + Math.sin(jSeed) * 0.03;
-      const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr;
-      bCtx.fillStyle = k % 2 === 0 ? '#dcdcdc' : '#c2c2c2';
-      bCtx.beginPath(); bCtx.ellipse(px, py, 3.2, 2.5, a, 0, 6.283); bCtx.fill();
-    }
-  }
-  const bumpTex = new THREE.CanvasTexture(bc); bumpTex.anisotropy = 4;
-  const roughTex = new THREE.CanvasTexture(rc); roughTex.anisotropy = 4;
-  return { bumpTex, roughTex };
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(4, 4);
+  t.anisotropy = maxAniso;
+  return t;
 }
 
 const groundGeo = new THREE.PlaneGeometry(136, 136, 84, 84); groundGeo.rotateX(-Math.PI / 2);
 const gv = groundGeo.attributes.position;
 for (let i = 0; i < gv.count; i++) gv.setY(i, getTerrainHeight(gv.getX(i), gv.getZ(i)));
 groundGeo.computeVertexNormals();
-const { bumpTex: snowBumpTex, roughTex: snowRoughTex } = createSnowBumpRoughMaps();
-const groundMesh = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({
-  map: createSnowGroundTex(), bumpMap: snowBumpTex, bumpScale: 0.22,
-  roughnessMap: snowRoughTex, roughness: 1.0, metalness: 0.08
-}));
+const snowBumpTex = createSnowMicroBumpTex();
+const groundSplatTex = createGroundSplatMap();
+const groundMat = new THREE.MeshStandardMaterial({
+  color: 0xffffff, roughness: 0.92, metalness: 0.06
+});
+groundMat.customProgramCacheKey = () => 'lumina-ground-voronoi-v1';
+groundMat.onBeforeCompile = (shader) => {
+  shader.uniforms.uSplatMap = { value: groundSplatTex };
+  shader.vertexShader = shader.vertexShader
+    .replace('void main() {', 'varying vec3 vGroundWorldPos;\nvarying vec2 vGroundUv;\nvoid main() {')
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vGroundUv = uv;
+      vGroundWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      'void main() {',
+      `uniform sampler2D uSplatMap;
+      varying vec3 vGroundWorldPos;
+      varying vec2 vGroundUv;
+      float gHash1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+      vec2 gHash2(vec2 p) {
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return fract(sin(p) * 43758.5453123);
+      }
+      float gNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = gHash1(i), b = gHash1(i + vec2(1.0, 0.0));
+        float c = gHash1(i + vec2(0.0, 1.0)), d = gHash1(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      // 3x3 Voronoi river pebbles: returns (minDist, bisectorEdgeDist, cellId)
+      vec3 voronoiPebble(vec2 x) {
+        vec2 n = floor(x), f = fract(x);
+        vec2 mg, mr;
+        float md = 8.0, id = 0.0;
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = gHash2(n + g) * 0.72 + 0.14;
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < md) { md = d; mr = r; mg = g; id = gHash1(n + g); }
+          }
+        }
+        float ed = 8.0;
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = mg + vec2(float(i), float(j));
+            vec2 o = gHash2(n + g) * 0.72 + 0.14;
+            vec2 r = g + o - f;
+            vec2 diff = r - mr;
+            if (dot(diff, diff) > 0.00001) {
+              ed = min(ed, dot(0.5 * (mr + r), normalize(diff)));
+            }
+          }
+        }
+        return vec3(sqrt(md), ed, id);
+      }
+      vec3 perturbGroundNormal(vec3 surfPos, vec3 surfNorm, float h) {
+        vec3 vSigmaX = dFdx(surfPos);
+        vec3 vSigmaY = dFdy(surfPos);
+        vec3 vR1 = cross(vSigmaY, surfNorm);
+        vec3 vR2 = cross(surfNorm, vSigmaX);
+        float fDet = dot(vSigmaX, vR1);
+        if (abs(fDet) < 1e-7) return surfNorm;
+        vec3 vGrad = sign(fDet) * (dFdx(h) * vR1 + dFdy(h) * vR2);
+        return normalize(abs(fDet) * surfNorm - vGrad);
+      }
+      void main() {`
+    )
+    .replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      vec4 sp = texture2D(uSplatMap, vGroundUv);
+      float mainRoad = sp.r;
+      float houseWalk = sp.g;
+      float warmPool = sp.b;
+      vec2 wp = vGroundWorldPos.xz;
+      float rad = length(wp);
+      float distFade = 1.0 - smoothstep(26.0, 56.0, length(vViewPosition));
+      float sn1 = gNoise(wp * 1.85);
+      float sn2 = gNoise(wp * 10.5);
+      float sn3 = gNoise(wp * 32.0);
+      vec3 snowCol = mix(vec3(0.68, 0.79, 0.93), vec3(0.42, 0.56, 0.76), smoothstep(6.0, 44.0, rad));
+      snowCol *= 0.92 + sn1 * 0.11 + sn2 * 0.05;
+      snowCol += smoothstep(0.84, 0.98, sn3) * 0.14 * distFade;
+      float edgeNoise = (sn1 - 0.5) * 0.28 + (sn2 - 0.5) * 0.14;
+      float mainM = smoothstep(0.18, 0.78, mainRoad + edgeNoise * (1.0 - mainRoad * 0.5));
+      float walkM = smoothstep(0.20, 0.78, houseWalk + edgeNoise * (1.0 - houseWalk * 0.5));
+      float stoneMask = max(mainM, walkM);
+      vec3 col = snowCol;
+      float procRough = 0.91 - sn2 * 0.05;
+      float procHeight = (sn1 * 0.05 + sn2 * 0.025) * distFade;
+      if (stoneMask > 0.005) {
+        vec3 vorM = mainM > 0.01 ? voronoiPebble(wp * 2.35) : vec3(0.0);
+        vec3 vorW = walkM > 0.01 ? voronoiPebble(wp * 3.25) : vec3(0.0);
+        vec3 vor = (mainM > 0.01 && walkM > 0.01)
+          ? mix(vorW, vorM, smoothstep(0.15, 0.65, mainM))
+          : (mainM > 0.01 ? vorM : vorW);
+        float pebbleMask = smoothstep(0.042, 0.135, vor.y);
+        float cid = vor.z;
+        float grain = gNoise(wp * 26.0);
+        float dome = pebbleMask * (0.55 + 0.45 * clamp(1.0 - vor.x * 1.15, 0.0, 1.0));
+        vec3 sA = vec3(0.085, 0.115, 0.165);
+        vec3 sB = vec3(0.155, 0.175, 0.215);
+        vec3 sC = vec3(0.225, 0.265, 0.325);
+        vec3 pCol = cid < 0.5 ? mix(sA, sB, cid * 2.0) : mix(sB, sC, (cid - 0.5) * 2.0);
+        pCol *= 0.88 + grain * 0.24;
+        // Subtle frosted edges around stone shoulders & mortar cracks
+        vec3 mortarCol = mix(vec3(0.025, 0.036, 0.055), snowCol * 0.58, smoothstep(0.46, 0.86, sn2) * 0.34);
+        vec3 stoneCol = mix(mortarCol, pCol, pebbleMask);
+        stoneCol = mix(stoneCol, snowCol * 0.78, (1.0 - stoneMask) * 0.35);
+        col = mix(snowCol, stoneCol, stoneMask);
+        procRough = mix(procRough, mix(0.88, 0.46 + cid * 0.18, pebbleMask), stoneMask);
+        procHeight = mix(procHeight, (dome * 0.15 + grain * 0.016) * distFade, stoneMask);
+      }
+      col += warmPool * vec3(0.16, 0.095, 0.032) * (0.62 + 0.38 * stoneMask);
+      col = mix(col, vec3(0.008, 0.022, 0.055), smoothstep(38.0, 68.0, rad) * 0.88);
+      diffuseColor.rgb *= col;`
+    )
+    .replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+      roughnessFactor = clamp(procRough, 0.28, 0.98);`
+    )
+    .replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      normal = perturbGroundNormal(-vViewPosition, normal, procHeight);`
+    );
+};
+const groundMesh = new THREE.Mesh(groundGeo, groundMat);
 groundMesh.receiveShadow = true;
 townWorld.add(groundMesh);
 
@@ -1029,31 +1029,97 @@ const softGlowTex = (() => {
 })();
 
 const createWallBumpTex = () => {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 128; const ctx = c.getContext('2d');
-  ctx.fillStyle = '#7c7c7c'; ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 600; i++) {
-    const v = 96 + (i % 64); ctx.fillStyle = `rgba(${v},${v},${v},0.18)`;
-    ctx.fillRect((i * 37) % 128, (i * 53) % 128, 3 + (i % 6), 2 + (i % 3));
+  const S = 512, c = document.createElement('canvas'); c.width = S; c.height = S; const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7d7d7d'; ctx.fillRect(0, 0, S, S);
+  // Rustic alpine stucco / stone surface grain
+  for (let i = 0; i < 6500; i++) {
+    const x = (Math.sin(i * 47.3) * 0.5 + 0.5) * S;
+    const y = (Math.cos(i * 91.7) * 0.5 + 0.5) * S;
+    const v = 90 + (i % 78);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.20)`;
+    ctx.fillRect(x, y, 3 + (i % 10), 2 + (i % 6));
   }
-  ctx.strokeStyle = 'rgba(40,40,40,0.45)'; ctx.lineWidth = 4;
-  for (let x = 0; x < 128; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 128); ctx.stroke(); }
-  ctx.beginPath(); ctx.moveTo(0, 64); ctx.lineTo(128, 64); ctx.stroke();
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  // Horizontal clapboard / masonry course seams
+  for (let y = 0; y < S; y += 64) {
+    ctx.fillStyle = 'rgba(28,28,28,0.52)'; ctx.fillRect(0, y, S, 5);
+    ctx.fillStyle = 'rgba(182,182,182,0.34)'; ctx.fillRect(0, y + 5, S, 3);
+    // Subtle wood/plaster streaks along each course
+    for (let k = 0; k < 28; k++) {
+      const sy = y + 10 + (k * 17) % 50;
+      const v = 100 + ((y + k * 23) % 60);
+      ctx.fillStyle = `rgba(${v},${v},${v},0.16)`;
+      ctx.fillRect(0, sy, S, 2);
+    }
+  }
+  // Vertical alpine timber post reliefs
+  for (let x = 0; x < S; x += 128) {
+    ctx.fillStyle = 'rgba(24,24,24,0.55)'; ctx.fillRect(x, 0, 8, S);
+    ctx.fillStyle = 'rgba(188,188,188,0.32)'; ctx.fillRect(x + 8, 0, 4, S);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 2);
+  t.anisotropy = maxAniso;
+  return t;
 };
 const createWindowTex = () => {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 160; const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 160);
-  g.addColorStop(0, '#fff2c2'); g.addColorStop(0.55, '#ffc864'); g.addColorStop(1, '#d97824');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 160);
-  // Subtle curtain silhouettes
-  ctx.fillStyle = 'rgba(92,42,16,0.38)';
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(36, 0); ctx.quadraticCurveTo(18, 80, 12, 160); ctx.lineTo(0, 160); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(128, 0); ctx.lineTo(92, 0); ctx.quadraticCurveTo(110, 80, 116, 160); ctx.lineTo(128, 160); ctx.closePath(); ctx.fill();
-  // Dark wooden outer frame & muntin bars
-  ctx.strokeStyle = '#241812'; ctx.lineWidth = 10; ctx.strokeRect(4, 4, 120, 152);
-  ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.moveTo(64, 0); ctx.lineTo(64, 160); ctx.moveTo(0, 78); ctx.lineTo(128, 78); ctx.stroke();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const W = 512, H = 640, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+  // Warm glowing candlelit interior gradient
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#fff7d4'); g.addColorStop(0.5, '#ffca66'); g.addColorStop(0.88, '#df7e24'); g.addColorStop(1, '#b85c18');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // Subtle interior chandelier / candle glow halo
+  const cg = ctx.createRadialGradient(W * 0.5, H * 0.42, 16, W * 0.5, H * 0.42, W * 0.56);
+  cg.addColorStop(0, 'rgba(255,252,232,0.72)'); cg.addColorStop(1, 'rgba(255,180,65,0)');
+  ctx.fillStyle = cg; ctx.fillRect(0, 0, W, H);
+  // Softly pleated draped curtains on left & right sides
+  const drawCurtain = (left) => {
+    const x0 = left ? 0 : W, dir = left ? 1 : -1;
+    ctx.fillStyle = 'rgba(92,38,16,0.44)';
+    ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + dir * 156, 0);
+    ctx.quadraticCurveTo(x0 + dir * 74, H * 0.52, x0 + dir * 48, H);
+    ctx.lineTo(x0, H); ctx.closePath(); ctx.fill();
+    for (let f = 1; f <= 3; f++) {
+      ctx.strokeStyle = 'rgba(255,212,138,0.18)'; ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.moveTo(x0 + dir * (f * 36), 0);
+      ctx.quadraticCurveTo(x0 + dir * (f * 18), H * 0.52, x0 + dir * (f * 12), H); ctx.stroke();
+      ctx.strokeStyle = 'rgba(54,20,8,0.28)'; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(x0 + dir * (f * 36 + 10), 0);
+      ctx.quadraticCurveTo(x0 + dir * (f * 18 + 6), H * 0.52, x0 + dir * (f * 12 + 4), H); ctx.stroke();
+    }
+  };
+  drawCurtain(true); drawCurtain(false);
+  // Delicate crystalline frost dusted into the lower window corners
+  [[0, H], [W, H]].forEach(([fx, fy]) => {
+    const fr = ctx.createRadialGradient(fx, fy, 12, fx, fy, 165);
+    fr.addColorStop(0, 'rgba(232,244,255,0.58)'); fr.addColorStop(0.55, 'rgba(210,232,252,0.22)'); fr.addColorStop(1, 'rgba(210,232,252,0)');
+    ctx.fillStyle = fr; ctx.fillRect(0, H - 190, W, 190);
+  });
+  ctx.fillStyle = 'rgba(244,250,255,0.45)';
+  for (let i = 0; i < 180; i++) {
+    const px = i % 2 === 0 ? (i * 19) % 145 : W - ((i * 23) % 145);
+    const py = H - 18 - ((i * 13) % 115);
+    ctx.beginPath(); ctx.arc(px, py, 1.5 + (i % 3), 0, 6.283); ctx.fill();
+  }
+  // Crisp beveled dark timber outer frame & 6-pane wooden muntins
+  ctx.strokeStyle = '#241812'; ctx.lineWidth = 34; ctx.strokeRect(17, 17, W - 34, H - 34);
+  ctx.strokeStyle = 'rgba(255,214,142,0.22)'; ctx.lineWidth = 4; ctx.strokeRect(36, 36, W - 72, H - 72);
+  ctx.strokeStyle = '#241812'; ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.5, 0); ctx.lineTo(W * 0.5, H);
+  ctx.moveTo(0, H * 0.34); ctx.lineTo(W, H * 0.34);
+  ctx.moveTo(0, H * 0.67); ctx.lineTo(W, H * 0.67);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,220,150,0.24)'; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.5 - 12, 36); ctx.lineTo(W * 0.5 - 12, H - 36);
+  ctx.moveTo(36, H * 0.34 - 12); ctx.lineTo(W - 36, H * 0.34 - 12);
+  ctx.moveTo(36, H * 0.67 - 12); ctx.lineTo(W - 36, H * 0.67 - 12);
+  ctx.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = maxAniso;
+  return t;
 };
 const makeGableRoofGeo = (w, d, h) => {
   const sh = new THREE.Shape();
@@ -1296,8 +1362,8 @@ const createPineNeedleMaps = () => {
     const bv = 90 + (i % 120); bCtx.strokeStyle = `rgba(${bv},${bv},${bv},0.65)`; bCtx.lineWidth = 1.8;
     bCtx.beginPath(); bCtx.moveTo(x, y); bCtx.lineTo(x2, y2); bCtx.stroke();
   }
-  const map = new THREE.CanvasTexture(cc); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(3, 2);
-  const bump = new THREE.CanvasTexture(bc); bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(3, 2);
+  const map = new THREE.CanvasTexture(cc); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(3, 2); map.anisotropy = maxAniso;
+  const bump = new THREE.CanvasTexture(bc); bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(3, 2); bump.anisotropy = maxAniso;
   return { map, bump };
 };
 const createBarkBumpTex = () => {
@@ -1308,7 +1374,7 @@ const createBarkBumpTex = () => {
     ctx.strokeStyle = `rgba(${v},${v},${v},0.48)`; ctx.lineWidth = 2 + (i % 4);
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.bezierCurveTo(x + 4, 85, x - 4, 170, x, 256); ctx.stroke();
   }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso; return t;
 };
 const createBoughSprigTex = () => {
   const S = 256, c = document.createElement('canvas'); c.width = S; c.height = S; const ctx = c.getContext('2d');
@@ -1484,15 +1550,15 @@ const COAT_PALS = [
 ];
 
 const makePopupTex = (text, bg = 'rgba(18, 28, 48, 0.88)', border = '#f6d379', color = '#fff7df') => {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 112; const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 512, 112);
-  ctx.fillStyle = bg; ctx.strokeStyle = border; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.roundRect(14, 14, 484, 72, 36); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(242, 85); ctx.lineTo(256, 106); ctx.lineTo(270, 85); ctx.closePath(); ctx.fill();
+  const c = document.createElement('canvas'); c.width = 768; c.height = 168; const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 768, 168);
+  ctx.fillStyle = bg; ctx.strokeStyle = border; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.roundRect(21, 21, 726, 108, 54); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(363, 127); ctx.lineTo(384, 159); ctx.lineTo(405, 127); ctx.closePath(); ctx.fill();
   ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 28px Georgia, serif';
-  ctx.fillText(text, 256, 51);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  ctx.font = 'bold 42px Georgia, serif';
+  ctx.fillText(text, 384, 76);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
 };
 
 // Hot Chocolate & Eggnog Vendor Cart nestled in the snow outside the NE plaza rim (clear of walkways)
@@ -1509,17 +1575,47 @@ const cartPopupTexes = CART_MSGS.map((m) => makePopupTex(m, 'rgba(58, 28, 16, 0.
   cg.lookAt(0, GROUND_Y, 0);
 
   const awningTex = (() => {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 128; const ctx = c.getContext('2d');
-    for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 === 0 ? '#b91c2b' : '#f8f2e6'; ctx.fillRect(i * 32, 0, 32, 128); }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#b91c2b' : '#f8f2e6';
+      ctx.fillRect(i * 64, 0, 64, H);
+      ctx.fillStyle = 'rgba(0,0,0,0.08)';
+      ctx.fillRect(i * 64, 0, 3, H);
+    }
+    // Fine woven canvas texture & golden hem trim
+    for (let y = 0; y < H; y += 6) {
+      ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.04)';
+      ctx.fillRect(0, y, W, 2);
+    }
+    for (let x = 0; x < W; x += 6) {
+      ctx.fillStyle = x % 12 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.03)';
+      ctx.fillRect(x, 0, 2, H);
+    }
+    ctx.fillStyle = '#e5b84b'; ctx.fillRect(0, H - 14, W, 8);
+    ctx.fillStyle = 'rgba(42,16,12,0.22)'; ctx.fillRect(0, H - 6, W, 6);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
   })();
   const signTex = (() => {
-    const c = document.createElement('canvas'); c.width = 384; c.height = 80; const ctx = c.getContext('2d');
-    ctx.fillStyle = '#3b1e12'; ctx.fillRect(0, 0, 384, 80);
-    ctx.strokeStyle = '#f4c75c'; ctx.lineWidth = 5; ctx.strokeRect(4, 4, 376, 72);
-    ctx.fillStyle = '#fff3cf'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = 'bold 26px Georgia, serif'; ctx.fillText('☕ Hot Cocoa & Eggnog', 192, 41);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    const W = 1024, H = 212, c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d');
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#462416'); bg.addColorStop(0.5, '#35190e'); bg.addColorStop(1, '#261108');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    // Subtle dark woodgrain lines
+    for (let y = 8; y < H; y += 12) {
+      ctx.fillStyle = y % 24 === 0 ? 'rgba(255,196,120,0.05)' : 'rgba(0,0,0,0.12)';
+      ctx.fillRect(0, y, W, 3);
+    }
+    // Double gold-leaf border with corner stars
+    ctx.strokeStyle = '#f4c75c'; ctx.lineWidth = 10; ctx.strokeRect(10, 10, W - 20, H - 20);
+    ctx.strokeStyle = 'rgba(244,199,92,0.52)'; ctx.lineWidth = 3; ctx.strokeRect(24, 24, W - 48, H - 48);
+    ctx.fillStyle = '#f6d379';
+    [[46, 46], [W - 46, 46], [46, H - 46], [W - 46, H - 46]].forEach(([sx, sy]) => {
+      ctx.beginPath(); ctx.arc(sx, sy, 6, 0, 6.283); ctx.fill();
+    });
+    ctx.fillStyle = '#fff5d6'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 10;
+    ctx.font = 'bold 72px Georgia, serif'; ctx.fillText('☕ Hot Cocoa & Eggnog', W * 0.5, H * 0.51);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
   })();
 
   const cartWood = new THREE.MeshStandardMaterial({ color: 0x6b3f22, roughness: 0.8 });
@@ -1600,7 +1696,7 @@ const stakeStripeTex = (() => {
   const c = document.createElement('canvas'); c.width = 64; c.height = 64; const ctx = c.getContext('2d');
   ctx.fillStyle = '#faf8f4'; ctx.fillRect(0, 0, 64, 64); ctx.fillStyle = '#d41e2e';
   for (let i = -64; i < 128; i += 24) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 12, 0); ctx.lineTo(i + 76, 64); ctx.lineTo(i + 64, 64); ctx.closePath(); ctx.fill(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 1); return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 1); t.anisotropy = maxAniso; return t;
 })();
 const yardCaneGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
   new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.85, 0), new THREE.Vector3(0.05, 1.08, 0),
@@ -1993,13 +2089,13 @@ const candyCaneTex = (() => {
   for (let i = -128; i < 256; i += 32) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 15, 0); ctx.lineTo(i + 143, 128); ctx.lineTo(i + 128, 128); ctx.closePath(); ctx.fill(); }
   ctx.fillStyle = '#1e8a52';
   for (let i = -128; i < 256; i += 64) { ctx.beginPath(); ctx.moveTo(i + 19, 0); ctx.lineTo(i + 22, 0); ctx.lineTo(i + 150, 128); ctx.lineTo(i + 147, 128); ctx.closePath(); ctx.fill(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 1); return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 1); t.anisotropy = maxAniso; return t;
 })();
 const peppermintTex = (() => {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128; const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff9f9'; ctx.fillRect(0, 0, 128, 128); ctx.translate(64, 64);
   for (let b = 0; b < 6; b++) { ctx.save(); ctx.rotate((b / 6) * 6.283); ctx.fillStyle = '#d91c2b'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(22, -16, 62, -14); ctx.arc(0, 0, 64, -0.22, 0.25); ctx.quadraticCurveTo(22, 4, 0, 0); ctx.fill(); ctx.restore(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
 })();
 
 const randScatter = (minR = 8.5, maxR = 17.5) => {
