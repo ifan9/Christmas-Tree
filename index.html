@@ -322,7 +322,7 @@ window.__luminaStage = 'module-start';
 
 const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || innerWidth < 768;
 const MAX_PHOTOS = 36, MAX_PHOTO_FILE_BYTES = 10 * 1024 * 1024, GALLERY_MAX_DIM = 2048, CARD_TEX_MAX_DIM = isMobile ? 512 : 1024;
-const GROUND_Y = -7.2, TREE_Y_BASE = GROUND_Y + 2.95, TREE_H = 12.6, TREE_R = 5.3, MIN_DIST = 8.8;
+const GROUND_Y = -7.2, TREE_Y_BASE = GROUND_Y + 2.95, TREE_H = 12.6, TREE_R = 5.3, MIN_DIST = 8.8, DETAIL_MIN_DIST = 4.2, TREE_PORTAL_DIST = 7.2;
 const DEFAULT_CAM = new THREE.Vector3(0, GROUND_Y + 9.0, isMobile ? 26.5 : 22.5);
 const DEFAULT_TGT = new THREE.Vector3(0, GROUND_Y + 7.4, 0);
 
@@ -519,9 +519,9 @@ try {
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(DEFAULT_TGT);
 controls.enableDamping = true; controls.dampingFactor = 0.065;
-controls.minDistance = MIN_DIST; controls.maxDistance = 36;
+controls.minDistance = DETAIL_MIN_DIST; controls.maxDistance = 38;
 controls.minPolarAngle = Math.PI * 0.14; controls.maxPolarAngle = Math.PI * 0.61;
-controls.enablePan = false;
+controls.enablePan = true; controls.screenSpacePanning = false; controls.panSpeed = 0.72;
 controls.addEventListener('start', () => { state.resetting = false; });
 
 const hemiLight = new THREE.HemisphereLight(0x9bc4ff, 0x1a2c44, 0.78);
@@ -706,9 +706,61 @@ const streetX = (z) => Math.sin(z * 0.08) * 3.2;
 const streetZ = (x) => Math.sin(x * 0.08) * 3.2;
 const distToStreet = (x, z) => Math.min(Math.abs(x - streetX(z)), Math.abs(z - streetZ(x)));
 
+// Curated quadrant placements — every building is strictly >= 9 units clear of all 4 street centerlines
+const HOUSE_SPOTS = [
+  { x: 18, z: 22, church: true },
+  { x: 27, z: 13 }, { x: 12.5, z: 29.5 },
+  { x: -17, z: 21 }, { x: -27, z: 13.5 }, { x: -13, z: 30.5 },
+  { x: -18, z: -22 }, { x: -27.5, z: -13 }, { x: -12.5, z: -30 },
+  { x: 17.5, z: -21 }, { x: 28, z: -13.5 }, { x: 13, z: -30.5 }
+];
+
+// Gentle curving small pebble walkways from each house front door to the nearest main street
+const HOUSE_PATHS = HOUSE_SPOTS.map((spot, i) => {
+  const r = Math.hypot(spot.x, spot.z) || 1;
+  const ux = -spot.x / r, uz = -spot.z / r;
+  const doorOff = spot.church ? 2.8 : (3.8 + (i % 2) * 0.8) * 0.5 + 0.18;
+  const p0 = [spot.x + ux * doorOff, spot.z + uz * doorOff];
+  const dNS = Math.abs(p0[0] - streetX(p0[1]));
+  const dEW = Math.abs(p0[1] - streetZ(p0[0]));
+  let p2;
+  if (dNS <= dEW) {
+    const zEnd = p0[1] * 0.92;
+    p2 = [streetX(zEnd), zEnd];
+  } else {
+    const xEnd = p0[0] * 0.92;
+    p2 = [xEnd, streetZ(xEnd)];
+  }
+  const p1 = [(p0[0] + p2[0]) * 0.5 + ux * 1.4, (p0[1] + p2[1]) * 0.5 + uz * 1.4];
+  const pts = [];
+  for (let s = 0; s <= 7; s++) {
+    const t = s / 7, it = 1 - t;
+    pts.push([
+      it * it * p0[0] + 2 * it * t * p1[0] + t * t * p2[0],
+      it * it * p0[1] + 2 * it * t * p1[1] + t * t * p2[1]
+    ]);
+  }
+  return pts;
+});
+
+function distToHousePath(x, z) {
+  let minD = 999;
+  for (let pi = 0; pi < HOUSE_PATHS.length; pi++) {
+    const pts = HOUSE_PATHS[pi];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+      if (d < minD) minD = d;
+    }
+  }
+  return minD;
+}
+
 function getTerrainHeight(x, z) {
   const r = Math.hypot(x, z); if (r < 9.5) return GROUND_Y;
-  const pathD = distToStreet(x, z);
+  const pathD = Math.min(distToStreet(x, z), distToHousePath(x, z) + 0.65);
   const onPath = THREE.MathUtils.smoothstep(pathD, 1.8, 4.8), drift = THREE.MathUtils.smoothstep(r, 9.5, 24);
   const w = Math.sin(x * 0.11 + 0.4) * Math.cos(z * 0.11) * 1.1 + Math.sin(x * 0.05 - z * 0.06) * 0.8 + Math.max(0, (r - 32) * 0.06);
   return GROUND_Y + drift * onPath * Math.max(-0.15, w);
@@ -766,6 +818,35 @@ function createSnowGroundTex() {
       }
     }
   };
+  const drawHousePebblePath = (pts, hIdx) => {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    pts.forEach(([x, z], idx) => idx ? ctx.lineTo(toPx(x), toPx(z)) : ctx.moveTo(toPx(x), toPx(z)));
+    ctx.strokeStyle = 'rgba(74,88,108,0.28)'; ctx.lineWidth = 14.5 * sc; ctx.stroke();
+    ctx.strokeStyle = 'rgba(56,67,84,0.88)'; ctx.lineWidth = 10.5 * sc; ctx.stroke();
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
+      const segDx = x2 - x1, segDz = z2 - z1, segLen = Math.hypot(segDx, segDz) || 1;
+      const nx = -segDz / segLen, nz = segDx / segLen;
+      for (let s = 0; s < 3; s++) {
+        const t = (s + 0.5) / 3;
+        const bx = THREE.MathUtils.lerp(x1, x2, t), bz = THREE.MathUtils.lerp(z1, z2, t);
+        for (let r = 0; r < 3; r++) {
+          const lat = ((r / 2) - 0.5) * 0.85;
+          const jSeed = hIdx * 97 + i * 29 + s * 11 + r * 5;
+          const px = toPx(bx + nx * (lat + Math.sin(jSeed * 1.9) * 0.1));
+          const py = toPx(bz + nz * (lat + Math.cos(jSeed * 2.1) * 0.1));
+          const rx = (1.6 + ((jSeed * 7) & 3) * 0.35) * sc;
+          const ry = (1.25 + ((jSeed * 13) & 3) * 0.28) * sc;
+          ctx.fillStyle = createPebbleColor(jSeed);
+          ctx.strokeStyle = 'rgba(26,34,46,0.55)'; ctx.lineWidth = 0.6 * sc;
+          ctx.beginPath(); ctx.ellipse(px, py, rx, ry, Math.sin(jSeed) * 1.1, 0, 6.283); ctx.fill(); ctx.stroke();
+        }
+      }
+    }
+  };
+  HOUSE_PATHS.forEach(drawHousePebblePath);
+
   const pS = [], pN = [], pE = [], pW = [];
   for (let d = 6; d <= 68; d += 2.6) { pS.push([streetX(d), d]); pN.push([streetX(-d), -d]); pE.push([d, streetZ(d)]); pW.push([-d, streetZ(-d)]); }
   drawPath(pS); drawPath(pN); drawPath(pE); drawPath(pW);
@@ -841,6 +922,35 @@ function createSnowBumpRoughMaps() {
       }
     }
   };
+  const drawHouseMaskPath = (pts, hIdx) => {
+    bCtx.lineCap = rCtx.lineCap = 'round'; bCtx.lineJoin = rCtx.lineJoin = 'round';
+    bCtx.beginPath(); rCtx.beginPath();
+    pts.forEach(([x, z], idx) => {
+      if (idx) { bCtx.lineTo(toPx(x), toPx(z)); rCtx.lineTo(toPx(x), toPx(z)); }
+      else { bCtx.moveTo(toPx(x), toPx(z)); rCtx.moveTo(toPx(x), toPx(z)); }
+    });
+    bCtx.strokeStyle = 'rgba(92,92,92,0.95)'; bCtx.lineWidth = 10.5; bCtx.stroke();
+    rCtx.strokeStyle = 'rgba(116,116,116,0.95)'; rCtx.lineWidth = 10.5; rCtx.stroke();
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i], [x2, z2] = pts[i + 1];
+      const segDx = x2 - x1, segDz = z2 - z1, segLen = Math.hypot(segDx, segDz) || 1;
+      const nx = -segDz / segLen, nz = segDx / segLen;
+      for (let s = 0; s < 3; s++) {
+        const t = (s + 0.5) / 3;
+        const bx = THREE.MathUtils.lerp(x1, x2, t), bz = THREE.MathUtils.lerp(z1, z2, t);
+        for (let r = 0; r < 3; r++) {
+          const lat = ((r / 2) - 0.5) * 0.85;
+          const jSeed = hIdx * 97 + i * 29 + s * 11 + r * 5;
+          const px = toPx(bx + nx * (lat + Math.sin(jSeed * 1.9) * 0.1));
+          const py = toPx(bz + nz * (lat + Math.cos(jSeed * 2.1) * 0.1));
+          bCtx.fillStyle = 'rgba(208,208,208,0.88)';
+          bCtx.beginPath(); bCtx.ellipse(px, py, 1.55 + ((jSeed * 7) & 3) * 0.3, 1.2 + ((jSeed * 13) & 3) * 0.25, Math.sin(jSeed) * 1.1, 0, 6.283); bCtx.fill();
+        }
+      }
+    }
+  };
+  HOUSE_PATHS.forEach(drawHouseMaskPath);
+
   const pS = [], pN = [], pE = [], pW = [];
   for (let d = 6; d <= 68; d += 2.6) { pS.push([streetX(d), d]); pN.push([streetX(-d), -d]); pE.push([d, streetZ(d)]); pW.push([-d, streetZ(-d)]); }
   drawMaskPath(pS); drawMaskPath(pN); drawMaskPath(pE); drawMaskPath(pW);
@@ -1010,15 +1120,6 @@ const makeWreath = (scale = 1.0) => {
 const houseWallMats = [0x3b2f2f,0x2b3648,0x47362b,0x382838].map((col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.86, bumpMap: wallBumpTex, bumpScale: 0.12 }));
 const warmWinMat = new THREE.MeshStandardMaterial({ map: windowTex, emissiveMap: windowTex, color: 0xffffff, emissive: 0xffb848, emissiveIntensity: 1.38, roughness: 0.18 });
 const roofSlateMat = new THREE.MeshStandardMaterial({ color: 0x1b2434, roughness: 0.76, bumpMap: wallBumpTex, bumpScale: 0.06 });
-
-// Curated quadrant placements — every building is strictly >= 9 units clear of all 4 street centerlines
-const HOUSE_SPOTS = [
-  { x: 18, z: 22, church: true },
-  { x: 27, z: 13 }, { x: 12.5, z: 29.5 },
-  { x: -17, z: 21 }, { x: -27, z: 13.5 }, { x: -13, z: 30.5 },
-  { x: -18, z: -22 }, { x: -27.5, z: -13 }, { x: -12.5, z: -30 },
-  { x: 17.5, z: -21 }, { x: 28, z: -13.5 }, { x: 13, z: -30.5 }
-];
 
 const addRoofLights = (parent, w, h, d, rh, zOff) => {
   const nH = Math.max(6, Math.round(w * 1.6));
@@ -1300,46 +1401,76 @@ function createVillager({ coatColor, scarfColor, hatColor, hasLantern = false, l
   return g;
 }
 
-// Short fading snow footprint trail buffer (stays clear 5s, fades smoothly 5s–11s)
-const TRAIL_MAX = isMobile ? 96 : 160;
-const trailGeo = new THREE.BufferGeometry();
-const trailPos = new Float32Array(TRAIL_MAX * 3);
+// Ground-hugging instanced boot-print decals (crisp for 5s, fade smoothly 5s–11s)
+const TRAIL_MAX = isMobile ? 100 : 160;
+const trailGeo = new THREE.PlaneGeometry(0.28, 0.44);
+trailGeo.rotateX(-Math.PI / 2);
 const trailBirth = new Float32Array(TRAIL_MAX);
-trailPos.fill(-999);
 trailBirth.fill(-999);
-trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
-trailGeo.setAttribute('aBirth', new THREE.BufferAttribute(trailBirth, 1));
-const trailU = { uTime: { value: 0 }, uDpr: { value: Math.min(devicePixelRatio, isMobile ? 1.5 : 2) } };
+trailGeo.setAttribute('aBirth', new THREE.InstancedBufferAttribute(trailBirth, 1));
+const trailU = { uTime: { value: 0 } };
 const trailMat = new THREE.ShaderMaterial({
-  uniforms: trailU, transparent: true, blending: THREE.NormalBlending, depthWrite: false,
+  uniforms: trailU, transparent: true, blending: THREE.NormalBlending,
+  depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
   vertexShader: `
-    attribute float aBirth; varying float vFade; uniform float uTime; uniform float uDpr;
+    attribute float aBirth; varying float vFade; varying vec2 vUv; uniform float uTime;
     void main() {
+      vUv = uv;
       float age = uTime - aBirth;
-      vFade = (aBirth < -100.0 || age > 11.0) ? 0.0 : (1.0 - smoothstep(5.0, 11.0, age));
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      gl_PointSize = clamp(uDpr * 7.2 * (18.0 / max(5.0, -mv.z)), 2.5, 16.0);
-      gl_Position = projectionMatrix * mv;
+      vFade = (aBirth < -100.0 || age < 0.0 || age > 11.0) ? 0.0 : (1.0 - smoothstep(5.0, 11.0, age));
+      vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * viewMatrix * wp;
     }`,
   fragmentShader: `
-    varying float vFade;
+    varying float vFade; varying vec2 vUv;
     void main() {
       if (vFade <= 0.01) discard;
-      float d = length((gl_PointCoord - 0.5) * vec2(1.15, 0.85));
-      if (d > 0.5) discard;
-      float a = smoothstep(0.5, 0.14, d) * vFade * 0.68;
-      gl_FragColor = vec4(0.24, 0.34, 0.50, a);
+      vec2 p = vUv - vec2(0.5, 0.5);
+      // Boot silhouette oriented toward +Z (toe at vUv.y > 0.5, heel at vUv.y < 0.5)
+      float toe = length((vUv - vec2(0.5, 0.67)) * vec2(1.45, 1.85));
+      float heel = length((vUv - vec2(0.5, 0.27)) * vec2(1.95, 2.35));
+      float arch = length((vUv - vec2(0.5, 0.48)) * vec2(2.6, 2.8));
+      float d = min(min(toe, heel), arch);
+      float outer = smoothstep(0.46, 0.34, d);
+      if (outer <= 0.01) discard;
+      float inner = smoothstep(0.37, 0.22, d);
+      float rim = clamp(outer - inner, 0.0, 1.0);
+      vec3 depressionCol = vec3(0.13, 0.21, 0.36);
+      vec3 rimCol = vec3(0.92, 0.96, 1.0);
+      vec3 col = mix(depressionCol, rimCol, rim * 0.45);
+      gl_FragColor = vec4(col, outer * vFade * 0.86);
     }`
 });
-townWorld.add(new THREE.Points(trailGeo, trailMat));
+const trailMesh = new THREE.InstancedMesh(trailGeo, trailMat, TRAIL_MAX);
+trailMesh.frustumCulled = false;
+const fpDummy = new THREE.Object3D();
+const fpUp = new THREE.Vector3(0, 1, 0);
+const fpNorm = new THREE.Vector3();
+const fpQuat = new THREE.Quaternion();
+const fpYaw = new THREE.Quaternion();
+fpDummy.position.set(0, -999, 0);
+fpDummy.updateMatrix();
+for (let i = 0; i < TRAIL_MAX; i++) trailMesh.setMatrixAt(i, fpDummy.matrix);
+trailMesh.instanceMatrix.needsUpdate = true;
+townWorld.add(trailMesh);
 let trailHead = 0;
 const stampFootprint = (x, z, heading, sideSign, nowEl) => {
-  const lx = x + Math.cos(heading) * sideSign * 0.12;
-  const lz = z - Math.sin(heading) * sideSign * 0.12;
-  trailPos.set([lx, getTerrainHeight(lx, lz) + 0.05, lz], trailHead * 3);
+  const lx = x + Math.cos(heading) * sideSign * 0.14;
+  const lz = z - Math.sin(heading) * sideSign * 0.14;
+  const hy = getTerrainHeight(lx, lz);
+  const hx = getTerrainHeight(lx + 0.35, lz) - getTerrainHeight(lx - 0.35, lz);
+  const hz = getTerrainHeight(lx, lz + 0.35) - getTerrainHeight(lx, lz - 0.35);
+  fpNorm.set(-hx, 0.7, -hz).normalize();
+  fpQuat.setFromUnitVectors(fpUp, fpNorm);
+  fpYaw.setFromAxisAngle(fpUp, heading + sideSign * 0.08);
+  fpDummy.position.set(lx, hy + 0.11, lz);
+  fpDummy.quaternion.copy(fpQuat).multiply(fpYaw);
+  fpDummy.scale.set(1, 1, 1);
+  fpDummy.updateMatrix();
+  trailMesh.setMatrixAt(trailHead, fpDummy.matrix);
   trailBirth[trailHead] = nowEl;
   trailHead = (trailHead + 1) % TRAIL_MAX;
-  trailGeo.attributes.position.needsUpdate = true;
+  trailMesh.instanceMatrix.needsUpdate = true;
   trailGeo.attributes.aBirth.needsUpdate = true;
 };
 
@@ -1460,11 +1591,131 @@ const cartPopupTexes = CART_MSGS.map((m) => makePopupTex(m, 'rgba(58, 28, 16, 0.
 })();
 
 const isClearPoint = (x, z, pad = 0.2) => !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + pad);
+const isSafeYardProp = (x, z, r = 0.95) => Math.hypot(x, z) > 9.4 && distToStreet(x, z) > 3.6 && distToHousePath(x, z) > 1.8 && isClearPoint(x, z, r + 0.55);
+
+// --- 3c. SNOWY YARD DECORATIONS: SNOWMEN, LIGHTED REINDEER & CANDY-CANE STAKES ---
+const coalMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.85 });
+const carrotMat = new THREE.MeshStandardMaterial({ color: 0xe86c1c, roughness: 0.65 });
+const stakeStripeTex = (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64; const ctx = c.getContext('2d');
+  ctx.fillStyle = '#faf8f4'; ctx.fillRect(0, 0, 64, 64); ctx.fillStyle = '#d41e2e';
+  for (let i = -64; i < 128; i += 24) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 12, 0); ctx.lineTo(i + 76, 64); ctx.lineTo(i + 64, 64); ctx.closePath(); ctx.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 1); return t;
+})();
+const yardCaneGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.85, 0), new THREE.Vector3(0.05, 1.08, 0),
+  new THREE.Vector3(0.18, 1.14, 0), new THREE.Vector3(0.3, 1.05, 0), new THREE.Vector3(0.32, 0.9, 0)
+]), 18, 0.055, 8, false);
+const yardCaneMat = new THREE.MeshStandardMaterial({ map: stakeStripeTex, emissiveMap: stakeStripeTex, emissive: 0xffe4d0, emissiveIntensity: 0.28, roughness: 0.3 });
+
+const createSnowman = (scale = 1.0, hatStyle = 0) => {
+  const g = new THREE.Group();
+  const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 10), roofSnowMat); s1.position.y = 0.44; s1.castShadow = s1.receiveShadow = true; g.add(s1);
+  const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.41, 12, 10), roofSnowMat); s2.position.y = 1.14; s2.castShadow = s2.receiveShadow = true; g.add(s2);
+  const s3 = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), roofSnowMat); s3.position.y = 1.66; s3.castShadow = s3.receiveShadow = true; g.add(s3);
+  // Carrot nose, coal eyes & belly buttons
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.24, 7), carrotMat); nose.rotation.x = Math.PI / 2; nose.position.set(0, 1.66, 0.33); g.add(nose);
+  [-0.1, 0.1].forEach((ex) => { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), coalMat); eye.position.set(ex, 1.74, 0.25); g.add(eye); });
+  [1.02, 1.18, 1.32].forEach((by) => { const bt = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), coalMat); bt.position.set(0, by, 0.39); g.add(bt); });
+  // Twig arms
+  [-1, 1].forEach((side) => {
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.58, 5), woodMat);
+    arm.position.set(side * 0.5, 1.24, 0.04); arm.rotation.z = side * -1.05; arm.castShadow = true; g.add(arm);
+  });
+  // Scarf
+  const scCol = hatStyle === 0 ? 0xc81e32 : hatStyle === 1 ? 0x1e6e48 : 0x24569e;
+  const scMat = new THREE.MeshStandardMaterial({ color: scCol, roughness: 0.88 });
+  const sc = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.075, 6, 14), scMat); sc.rotation.x = Math.PI / 2; sc.position.y = 1.43; g.add(sc);
+  const st = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.045), scMat); st.position.set(0.15, 1.24, 0.26); st.rotation.z = -0.18; g.add(st);
+  // Top hat or knit beanie
+  if (hatStyle % 2 === 0) {
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.045, 12), coalMat); brim.position.y = 1.9; g.add(brim);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.205, 0.08, 12), ribbonRedMat); band.position.y = 1.96; g.add(band);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.2, 0.32, 12), coalMat); crown.position.y = 2.08; crown.castShadow = true; g.add(crown);
+  } else {
+    const bn = new THREE.Mesh(new THREE.SphereGeometry(0.27, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), scMat); bn.position.y = 1.72; g.add(bn);
+    const pm = new THREE.Mesh(new THREE.SphereGeometry(0.075, 7, 7), roofSnowMat); pm.position.y = 2.0; g.add(pm);
+  }
+  g.scale.setScalar(scale);
+  return g;
+};
+
+const createLightedReindeer = (scale = 1.0, warmGold = true) => {
+  const g = new THREE.Group();
+  const wireCol = warmGold ? 0xffe4a0 : 0xdff2ff;
+  const wireEm = warmGold ? 0xffb848 : 0x7cc8ff;
+  const wireMat = new THREE.MeshStandardMaterial({ color: wireCol, emissive: wireEm, emissiveIntensity: 1.55, roughness: 0.25, metalness: 0.4, toneMapped: false });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.72, 6, 10), wireMat); body.rotation.x = Math.PI / 2; body.position.set(0, 0.88, 0); g.add(body);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.14, 0.56, 8), wireMat); neck.position.set(0, 1.24, 0.44); neck.rotation.x = 0.36; g.add(neck);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.21, 0.42), wireMat); head.position.set(0, 1.48, 0.66); head.rotation.x = 0.14; g.add(head);
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.038, 6, 10), ribbonRedMat); bow.rotation.x = Math.PI / 2; bow.position.set(0, 1.12, 0.39); g.add(bow);
+  [-0.08, 0.08].forEach((ax) => {
+    const aMain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.48, 5), wireMat); aMain.position.set(ax * 1.4, 1.78, 0.56); aMain.rotation.z = ax < 0 ? 0.36 : -0.36; g.add(aMain);
+    const aTip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.26, 5), wireMat); aTip.position.set(ax * 2.5, 1.9, 0.6); aTip.rotation.set(0.45, 0, ax < 0 ? 0.75 : -0.75); g.add(aTip);
+  });
+  [[-0.13, 0.34], [0.13, 0.34], [-0.13, -0.34], [0.13, -0.34]].forEach(([lx, lz]) => {
+    const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.026, 0.78, 6), wireMat); lg.position.set(lx, 0.39, lz); g.add(lg);
+  });
+  // Fairy-light sparkles along torso, neck & antlers
+  const dotMat = decoLightMats[warmGold ? 0 : 2];
+  [[0,1.08,-0.32],[0,1.09,0],[0,1.08,0.32],[0.19,0.92,-0.16],[-0.19,0.92,-0.16],[0.19,0.92,0.18],[-0.19,0.92,0.18],[0,1.32,0.48],[0,1.58,0.78],[-0.2,1.94,0.58],[0.2,1.94,0.58],[0,0.88,-0.52]].forEach(([dx, dy, dz]) => {
+    const bulb = new THREE.Mesh(decoBulbGeo, dotMat); bulb.scale.setScalar(0.5); bulb.position.set(dx, dy, dz); g.add(bulb);
+  });
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softGlowTex, color: warmGold ? 0xffcf70 : 0xa8e0ff, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false }));
+  halo.position.set(0, 1.05, 0.15); halo.scale.set(2.3, 2.3, 1); g.add(halo);
+  g.scale.setScalar(scale);
+  return g;
+};
+
+const createCandyStake = () => {
+  const g = new THREE.Group();
+  const c = new THREE.Mesh(yardCaneGeo, yardCaneMat); c.castShadow = true; g.add(c);
+  const bl = new THREE.Mesh(decoBulbGeo, decoLightMats[0]); bl.scale.setScalar(0.62); bl.position.set(0.32, 0.88, 0); g.add(bl);
+  return g;
+};
+
+const placePropWithFallback = (targetX, targetZ, r, buildFn) => {
+  let px = targetX, pz = targetZ;
+  if (!isSafeYardProp(px, pz, r)) {
+    let found = false;
+    for (let t = 0; t < 24; t++) {
+      const a = Math.atan2(targetZ, targetX) + (t % 2 ? 1 : -1) * Math.ceil(t / 2) * 0.16;
+      const rad = Math.max(10.5, Math.min(22.5, Math.hypot(targetX, targetZ) + ((t % 3) - 1) * 1.4));
+      const tx = Math.cos(a) * rad, tz = Math.sin(a) * rad;
+      if (isSafeYardProp(tx, tz, r)) { px = tx; pz = tz; found = true; break; }
+    }
+    if (!found) return;
+  }
+  const obj = buildFn();
+  obj.position.set(px, getTerrainHeight(px, pz), pz);
+  obj.rotation.y = Math.atan2(-px, -pz) + (Math.random() - 0.5) * 0.55;
+  townWorld.add(obj);
+  OBSTACLES.push({ x: px, z: pz, r, benchIdx: -1 });
+};
+
+// 5 snowmen & 5 glowing lighted reindeer across all 4 snowy quadrants
+[[10.6, 11.4, 0], [-10.8, 12.2, 1], [-12.5, -10.8, 2], [11.8, -11.6, 1], [19.2, 8.8, 0]].forEach(([x, z, hs]) => {
+  placePropWithFallback(x, z, 0.92, () => createSnowman(0.95 + (hs % 2) * 0.16, hs));
+});
+[[13.4, 9.2, true], [-9.8, 15.8, false], [-15.2, 8.6, true], [-10.2, -14.8, false], [15.4, -10.4, true]].forEach(([x, z, wg]) => {
+  placePropWithFallback(x, z, 0.95, () => createLightedReindeer(0.96 + (wg ? 0.1 : 0), wg));
+});
+// Festive glowing candy-cane light stakes bordering snowy edges
+[[8.6, 4.9], [8.6, -4.9], [-8.6, 4.9], [-8.6, -4.9], [11.2, -2.0], [11.2, -4.8], [5.8, 8.8], [-5.8, 8.8]].forEach(([cx, cz]) => {
+  if (distToStreet(cx, cz) > 2.3 && distToHousePath(cx, cz) > 1.2 && isClearPoint(cx, cz, 0.45)) {
+    const sk = createCandyStake();
+    sk.position.set(cx, getTerrainHeight(cx, cz), cz);
+    sk.rotation.y = Math.atan2(-cx, -cz);
+    sk.scale.setScalar(0.82);
+    townWorld.add(sk);
+    OBSTACLES.push({ x: cx, z: cz, r: 0.35, benchIdx: -1 });
+  }
+});
 
 const pickWalkTarget = (isSnowWanderer) => {
   if (isSnowWanderer) {
     for (let tries = 0; tries < 24; tries++) {
-      const a = Math.random() * 6.283, r = 10.5 + Math.random() * 14.5;
+      const a = Math.random() * 6.283, r = 9.4 + Math.random() * 12.0;
       const tx = Math.cos(a) * r, tz = Math.sin(a) * r;
       if (isClearPoint(tx, tz, 0.35)) return { x: tx, z: tz };
     }
@@ -1548,11 +1799,30 @@ carolPopup.position.set(carolersCenter.x, GROUND_Y + 2.75, carolersCenter.z);
 carolPopup.scale.set(3.4, 0.74, 1);
 townWorld.add(carolPopup);
 
+// Reusable pool of floating greeting bubbles when villagers walk near each other
+const VILLAGER_GREETINGS = [
+  'Merry Christmas! 🎄',
+  'Happy Holidays! ✨',
+  'Cozy night! ❄️',
+  'Lovely tree! ⭐',
+  'Warm wishes! ☕',
+  "Season's Greetings! 🔔"
+];
+const villagerGreetTexes = VILLAGER_GREETINGS.map((t) => makePopupTex(t, 'rgba(20, 32, 56, 0.9)', '#f6d379', '#fff7e0'));
+const greetBubbles = [];
+for (let i = 0; i < 3; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: villagerGreetTexes[0], transparent: true, opacity: 0, depthWrite: false }));
+  sp.scale.set(2.35, 0.52, 1);
+  sp.visible = false;
+  townWorld.add(sp);
+  greetBubbles.push({ sprite: sp, active: false, age: 0, dur: 2.8, baseY: 0 });
+}
+
 const walkers = [];
 const W_CNT = isMobile ? 7 : 11;
 for (let i = 0; i < W_CNT; i++) {
   const pal = COAT_PALS[i % COAT_PALS.length];
-  const snowWanderer = i % 2 === 1;
+  const snowWanderer = i % 3 !== 0;
   const start = pickWalkTarget(snowWanderer);
   const tgt = pickWalkTarget(snowWanderer);
   const v = createVillager({ ...pal, hasLantern: i % 4 === 0 });
@@ -1563,15 +1833,16 @@ for (let i = 0; i < W_CNT; i++) {
     speed: 1.05 + Math.random() * 0.55, phase: Math.random() * 6.283,
     heading: Math.atan2(tgt.x - start.x, tgt.z - start.z),
     snowWanderer, stepDist: 0, footSide: 1, avoidDir: i % 2 === 0 ? 1 : -1,
+    greetCd: 2 + Math.random() * 4,
     act: 'WALK', actTimer: 0, stallTimer: 0, tripTimer: 0, benchIdx: -1, cartSpotIdx: -1
   });
 }
 
-// Santa & Sleigh with 4 Flying Reindeer + Magic Dust Trail (passes every 10–28s)
+// Santa & Sleigh with Fairy Lights, Bow Lanterns & 5 Flying Reindeer led by Rudolph (every 10–26s)
 const santaGroup = new THREE.Group();
 santaGroup.visible = false;
 const reindeerLegs = [];
-let santaArm = null;
+let santaArm = null, rudolphHalo = null;
 (() => {
   const sleighRed = new THREE.MeshStandardMaterial({ color: 0xb91c2b, roughness: 0.36, metalness: 0.25 });
   const runnerGold = new THREE.MeshStandardMaterial({ color: 0xf4c75c, metalness: 0.88, roughness: 0.22 });
@@ -1590,6 +1861,31 @@ let santaArm = null;
     ]);
     santaGroup.add(new THREE.Mesh(new THREE.TubeGeometry(rCurve, 16, 0.065, 6, false), runnerGold));
   });
+  // 14 glowing fairy-light bulbs along both side rails & front bow trim
+  for (let i = 0; i < 6; i++) {
+    const fz = THREE.MathUtils.lerp(-1.1, 1.2, i / 5);
+    [-0.8, 0.8].forEach((fx, si) => {
+      const bulb = new THREE.Mesh(decoBulbGeo, decoLightMats[(i + si) % 3]);
+      bulb.scale.setScalar(0.85);
+      bulb.position.set(fx, 1.06, fz);
+      santaGroup.add(bulb);
+    });
+  }
+  [-0.3, 0.3].forEach((bx, bi) => {
+    const bulb = new THREE.Mesh(decoBulbGeo, decoLightMats[bi % 3]);
+    bulb.scale.setScalar(0.85);
+    bulb.position.set(bx, 1.06, 1.32);
+    santaGroup.add(bulb);
+  });
+  // Warm golden bow headlight lanterns + interior sleigh point light
+  [-0.58, 0.58].forEach((lx) => {
+    const lt = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.18), lampGlowMat);
+    lt.position.set(lx, 0.98, 1.32); santaGroup.add(lt);
+    const lHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softGlowTex, color: 0xffd278, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    lHalo.position.set(lx, 0.98, 1.38); lHalo.scale.set(1.3, 1.3, 1); santaGroup.add(lHalo);
+  });
+  const sleighPt = new THREE.PointLight(0xffcf78, 3.2, 14, 1.5);
+  sleighPt.position.set(0, 1.9, 0.4); santaGroup.add(sleighPt);
   // Toy sack & colorful gifts in back
   const sack = new THREE.Mesh(new THREE.SphereGeometry(0.58, 10, 10), sackMat); sack.position.set(-0.22, 1.18, -0.58); santaGroup.add(sack);
   const sg1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), new THREE.MeshStandardMaterial({ color: 0x156e43, roughness: 0.5 })); sg1.position.set(0.32, 1.15, -0.52); santaGroup.add(sg1);
@@ -1602,21 +1898,25 @@ let santaArm = null;
   santaArm = new THREE.Group(); santaArm.position.set(0.34, 1.65, 0.42);
   const armM = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.52, 7), sleighRed); armM.position.y = 0.22; santaArm.add(armM);
   santaGroup.add(santaArm);
-  // 4 flying reindeer in 2 pairs + golden reins + Rudolph glowing red nose
-  const deerOffsets = [[-0.65, 3.2], [0.65, 3.2], [-0.65, 5.6], [0.65, 5.6]];
+  // 5 flying reindeer: 2 pairs + Rudolph leading out front with bright glowing red nose
+  const deerOffsets = [[-0.65, 3.1], [0.65, 3.1], [-0.65, 5.2], [0.65, 5.2], [0, 7.2]];
   deerOffsets.forEach(([dx, dz], idx) => {
     const dg = new THREE.Group(); dg.position.set(dx, 0.65, dz);
     const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 1.15), deerBrown); dg.add(dBody);
     const dNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.52, 7), deerBrown); dNeck.position.set(0, 0.36, 0.5); dNeck.rotation.x = 0.35; dg.add(dNeck);
     const dHead = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.44), deerBrown); dHead.position.set(0, 0.62, 0.72); dg.add(dHead);
+    // Glowing golden harness bell at collar
+    const bell = new THREE.Mesh(decoBulbGeo, decoLightMats[0]); bell.scale.setScalar(0.52); bell.position.set(0, 0.28, 0.64); dg.add(bell);
     [-0.1, 0.1].forEach((ax) => {
       const ant = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.38, 0.045), antlerMat); ant.position.set(ax, 0.88, 0.64); ant.rotation.z = ax < 0 ? 0.38 : -0.38; dg.add(ant);
     });
-    if (idx === 3) {
-      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.25, 0.25), toneMapped: false }));
-      nose.position.set(0, 0.62, 0.96); dg.add(nose);
-      const nHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softGlowTex, color: 0xff3b3b, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
-      nHalo.position.set(0, 0.62, 0.96); nHalo.scale.set(0.85, 0.85, 1); dg.add(nHalo);
+    if (idx === 4) {
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(5.0, 0.16, 0.16), toneMapped: false }));
+      nose.position.set(0, 0.62, 0.99); dg.add(nose);
+      rudolphHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softGlowTex, color: 0xff2626, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false }));
+      rudolphHalo.position.set(0, 0.62, 1.02); rudolphHalo.scale.set(2.1, 2.1, 1); dg.add(rudolphHalo);
+      const rLight = new THREE.PointLight(0xff2424, 2.8, 9, 1.5);
+      rLight.position.set(0, 0.62, 1.05); dg.add(rLight);
     }
     const legPairs = [[-0.16, 0.38], [0.16, 0.38], [-0.16, -0.38], [0.16, -0.38]].map(([lx, lz], li) => {
       const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.58, 6), deerBrown);
@@ -1629,7 +1929,7 @@ let santaArm = null;
     const reinCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(dx * 0.4, 0.9, 1.15), new THREE.Vector3(dx * 0.85, 0.68, dz * 0.55), new THREE.Vector3(dx, 0.85, dz - 0.1)]);
     santaGroup.add(new THREE.Mesh(new THREE.TubeGeometry(reinCurve, 8, 0.022, 4, false), runnerGold));
   });
-  santaGroup.scale.setScalar(1.18);
+  santaGroup.scale.setScalar(1.22);
   townWorld.add(santaGroup);
 })();
 
@@ -1663,7 +1963,7 @@ const sMagMat = new THREE.ShaderMaterial({
 });
 townWorld.add(new THREE.Points(sMagGeo, sMagMat));
 let sMagHead = 0, sMagSpawn = 0;
-const santaState = { active: false, t: 0, dur: 9.5, nextAt: 10.5, dir: 1, alt: 16.5, zBase: -21 };
+const santaState = { active: false, t: 0, dur: 9.5, nextAt: 6.5, dir: 1, alt: 9.6, zBase: -17 };
 
 // Floating golden musical notes drifting up from the carolers
 const createNoteTex = () => {
@@ -2207,21 +2507,51 @@ async function handleFiles(filesList) {
 }
 loadStarters();
 
-// --- 7. OVER-ZOOM PORTAL, PINCH-TO-EXIT & CONTROLS ---
+// --- 7. STRATEGIC CURSOR/PINCH-DIRECTED ZOOM, OVER-ZOOM PORTAL & CONTROLS ---
+const zoomPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(GROUND_Y + 1.35));
+const zoomHit = new THREE.Vector3();
+const steerZoomTarget = (clientX, clientY, zoomIn, strength) => {
+  if (state.mode !== 'TREE' || state.burstActive || state.resetting) return;
+  if (zoomIn) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    ptr.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ptr, camera);
+    if (raycaster.ray.intersectPlane(zoomPlane, zoomHit) && Math.hypot(zoomHit.x, zoomHit.z) <= 28) {
+      zoomHit.y = getTerrainHeight(zoomHit.x, zoomHit.z) + 1.2;
+      controls.target.lerp(zoomHit, Math.min(0.22, strength));
+    }
+  } else if (camera.position.distanceTo(controls.target) > 15) {
+    controls.target.lerp(DEFAULT_TGT, Math.min(0.14, strength * 0.75));
+  }
+};
+
 renderer.domElement.addEventListener('wheel', (e) => {
   if (state.mode === 'GALLERY' || state.burstActive) return;
-  if (camera.position.distanceTo(controls.target) <= MIN_DIST + 1.15 && e.deltaY < 0) {
+  if (e.deltaY < 0) steerZoomTarget(e.clientX, e.clientY, true, Math.min(0.18, Math.abs(e.deltaY) * 0.0014));
+  else if (e.deltaY > 0) steerZoomTarget(e.clientX, e.clientY, false, Math.min(0.14, Math.abs(e.deltaY) * 0.0011));
+  const targetingTree = Math.hypot(controls.target.x, controls.target.z) < 4.6;
+  const dist = camera.position.distanceTo(controls.target);
+  if (targetingTree && dist <= TREE_PORTAL_DIST && e.deltaY < 0) {
     state.overZoom = Math.min(1, state.overZoom + Math.min(0.32, Math.abs(e.deltaY) * 0.0024));
     if (state.overZoom >= 1) enterGalleryBurst();
-  } else if (e.deltaY > 0) state.overZoom = Math.max(0, state.overZoom - 0.3);
+  } else if (!targetingTree || e.deltaY > 0) state.overZoom = Math.max(0, state.overZoom - 0.3);
 }, { passive: true });
 
 let cPinch = null;
 renderer.domElement.addEventListener('touchstart', (e) => { if (e.touches.length === 2) cPinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); }, { passive: true });
 renderer.domElement.addEventListener('touchmove', (e) => {
   if (e.touches.length === 2 && cPinch !== null && state.mode !== 'GALLERY' && !state.burstActive) {
-    const cur = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY), d = cur - cPinch; cPinch = cur;
-    if (camera.position.distanceTo(controls.target) <= MIN_DIST + 1.5 && d > 1.5) { state.overZoom = Math.min(1, state.overZoom + d * 0.009); if (state.overZoom >= 1) enterGalleryBurst(); }
+    const t0 = e.touches[0], t1 = e.touches[1];
+    const cur = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY), d = cur - cPinch; cPinch = cur;
+    const mx = (t0.clientX + t1.clientX) * 0.5, my = (t0.clientY + t1.clientY) * 0.5;
+    if (d > 1.0) steerZoomTarget(mx, my, true, Math.min(0.18, d * 0.0045));
+    else if (d < -1.0) steerZoomTarget(mx, my, false, Math.min(0.14, Math.abs(d) * 0.004));
+    const targetingTree = Math.hypot(controls.target.x, controls.target.z) < 4.6;
+    const dist = camera.position.distanceTo(controls.target);
+    if (targetingTree && dist <= TREE_PORTAL_DIST + 0.5 && d > 1.5) {
+      state.overZoom = Math.min(1, state.overZoom + d * 0.009);
+      if (state.overZoom >= 1) enterGalleryBurst();
+    }
   }
 }, { passive: true });
 renderer.domElement.addEventListener('touchend', (e) => { if (e.touches.length < 2) cPinch = null; }, { passive: true });
@@ -2445,7 +2775,7 @@ function animate(now) {
       camera.position.lerp(DEFAULT_CAM, fl); controls.target.lerp(DEFAULT_TGT, fl);
       treeGroup.rotation.y = THREE.MathUtils.lerp(treeGroup.rotation.y, 0, fl);
       treeGroup.rotation.x = THREE.MathUtils.lerp(treeGroup.rotation.x, 0, fl);
-      if (camera.position.distanceTo(DEFAULT_CAM) < 0.06 && Math.abs(treeGroup.rotation.y) < 0.02) state.resetting = false;
+      if (camera.position.distanceTo(DEFAULT_CAM) < 0.06 && controls.target.distanceTo(DEFAULT_TGT) < 0.06 && Math.abs(treeGroup.rotation.y) < 0.02) state.resetting = false;
     } else if (state.handSeen && state.mode !== 'FOCUS') {
       treeGroup.rotation.y = THREE.MathUtils.lerp(treeGroup.rotation.y, state.rotY, lf);
       treeGroup.rotation.x = THREE.MathUtils.lerp(treeGroup.rotation.x, state.rotX, lf);
@@ -2520,6 +2850,7 @@ function animate(now) {
     // Animate walking townsfolk (strict obstacle avoidance, bench resting, cocoa cart visits, 5s snow trails)
     for (let i = 0; i < walkers.length; i++) {
       const w = walkers[i];
+      w.greetCd = Math.max(0, w.greetCd - dt);
       if (w.act === 'SIT') {
         w.actTimer -= dt;
         const b = BENCHES[w.benchIdx];
@@ -2635,8 +2966,8 @@ function animate(now) {
         w.heading += dh * Math.min(1, dt * 5.2);
         w.phase += moved * 4.2;
         w.stepDist += moved;
-        const onSnow = Math.hypot(w.x, w.z) > 8.2 && distToStreet(w.x, w.z) > 1.85;
-        if (onSnow && w.stepDist >= 0.48) {
+        const onSnow = Math.hypot(w.x, w.z) > 8.15 && distToStreet(w.x, w.z) > 1.75 && distToHousePath(w.x, w.z) > 0.95;
+        if (onSnow && w.stepDist >= 0.42) {
           w.stepDist = 0; w.footSide *= -1;
           stampFootprint(w.x, w.z, w.heading, w.footSide, el);
         }
@@ -2649,6 +2980,47 @@ function animate(now) {
       w.mesh.userData.rightLeg.rotation.x = -sw;
       w.mesh.userData.leftArm.rotation.x = -sw * 0.65;
       if (w.mesh.userData.rightArm.rotation.x > -0.5) w.mesh.userData.rightArm.rotation.x = sw * 0.65;
+    }
+
+    // Trigger warm greeting bubbles when two nearby villagers pass each other
+    for (let i = 0; i < walkers.length; i++) {
+      const wi = walkers[i];
+      if (wi.act === 'SIT' || wi.greetCd > 0) continue;
+      for (let j = i + 1; j < walkers.length; j++) {
+        const wj = walkers[j];
+        if (wj.act === 'SIT' || wj.greetCd > 0) continue;
+        if (Math.hypot(wi.x - wj.x, wi.z - wj.z) < 2.35) {
+          const slot = greetBubbles.find((b) => !b.active);
+          if (slot) {
+            const mx = (wi.x + wj.x) * 0.5, mz = (wi.z + wj.z) * 0.5;
+            slot.sprite.material.map = villagerGreetTexes[Math.floor(Math.random() * villagerGreetTexes.length)];
+            slot.baseY = getTerrainHeight(mx, mz) + 2.15;
+            slot.sprite.position.set(mx, slot.baseY, mz);
+            slot.sprite.visible = true;
+            slot.active = true;
+            slot.age = 0;
+            slot.dur = 2.8;
+            wi.greetCd = 11 + Math.random() * 7;
+            wj.greetCd = 11 + Math.random() * 7;
+            break;
+          }
+        }
+      }
+    }
+    for (let bi = 0; bi < greetBubbles.length; bi++) {
+      const gb = greetBubbles[bi];
+      if (!gb.active) continue;
+      gb.age += dt;
+      if (gb.age >= gb.dur) {
+        gb.active = false;
+        gb.sprite.visible = false;
+        gb.sprite.material.opacity = 0;
+      } else {
+        const fadeIn = Math.min(1, gb.age / 0.35);
+        const fadeOut = gb.age > 2.1 ? Math.max(0, 1 - (gb.age - 2.1) / 0.7) : 1;
+        gb.sprite.material.opacity = fadeIn * fadeOut * 0.94;
+        gb.sprite.position.y = gb.baseY + gb.age * 0.14;
+      }
     }
 
     // Animate vendor sway, kettle steam & cozy cart pop-up bubble
@@ -2702,12 +3074,12 @@ function animate(now) {
     }
     noteGeo.attributes.position.needsUpdate = true;
 
-    // Animate Santa & sleigh flyby every 10–28 seconds across the night sky
+    // Animate Santa & sleigh flyby every 10–26 seconds across the night sky
     if (!santaState.active && el >= santaState.nextAt) {
       santaState.active = true; santaState.t = 0;
       santaState.dir = Math.random() < 0.5 ? 1 : -1;
-      santaState.alt = 14.5 + Math.random() * 5.0;
-      santaState.zBase = -18 - Math.random() * 10;
+      santaState.alt = 9.0 + Math.random() * 2.2;
+      santaState.zBase = -15 - Math.random() * 7;
       santaGroup.visible = true;
     }
     if (santaState.active) {
@@ -2716,18 +3088,22 @@ function animate(now) {
       if (u >= 1) {
         santaState.active = false;
         santaGroup.visible = false;
-        santaState.nextAt = el + 10 + Math.random() * 18;
+        santaState.nextAt = el + 10 + Math.random() * 16;
       } else {
         const sx = THREE.MathUtils.lerp(-52 * santaState.dir, 52 * santaState.dir, u);
-        const sy = santaState.alt + Math.sin(u * Math.PI) * 5.5 + Math.sin(u * Math.PI * 3) * 0.8;
-        const sz = santaState.zBase + Math.sin(u * Math.PI) * 6.5;
+        const sy = santaState.alt + Math.sin(u * Math.PI) * 2.6 + Math.sin(u * Math.PI * 3) * 0.6;
+        const sz = santaState.zBase + Math.sin(u * Math.PI) * 5.0;
         const u2 = Math.min(1, u + 0.01);
         const nx = THREE.MathUtils.lerp(-52 * santaState.dir, 52 * santaState.dir, u2);
-        const ny = santaState.alt + Math.sin(u2 * Math.PI) * 5.5 + Math.sin(u2 * Math.PI * 3) * 0.8;
-        const nz = santaState.zBase + Math.sin(u2 * Math.PI) * 6.5;
+        const ny = santaState.alt + Math.sin(u2 * Math.PI) * 2.6 + Math.sin(u2 * Math.PI * 3) * 0.6;
+        const nz = santaState.zBase + Math.sin(u2 * Math.PI) * 5.0;
         santaGroup.position.set(sx, sy, sz);
         santaGroup.lookAt(nx, ny, nz);
         if (santaArm) santaArm.rotation.z = -0.45 + Math.sin(el * 6.5) * 0.38;
+        if (rudolphHalo) {
+          const p = 1.9 + Math.sin(el * 8.5) * 0.32;
+          rudolphHalo.scale.set(p, p, 1);
+        }
         for (let li = 0; li < reindeerLegs.length; li++) {
           const rl = reindeerLegs[li];
           rl.mesh.rotation.x = Math.sin(el * 11.0 + rl.phase) * (rl.front ? 0.65 : -0.65);
@@ -2744,6 +3120,11 @@ function animate(now) {
       }
     }
 
+    // Clamp OrbitControls target within safe village cylinder so user never pans into the void
+    const tr = Math.hypot(controls.target.x, controls.target.z);
+    if (tr > 27) { controls.target.x *= 27 / tr; controls.target.z *= 27 / tr; }
+    const tFloor = getTerrainHeight(controls.target.x, controls.target.z) + 0.6;
+    controls.target.y = THREE.MathUtils.clamp(controls.target.y, tFloor, GROUND_Y + 12.5);
     controls.update();
     const floorY = getTerrainHeight(camera.position.x, camera.position.z) + 1.35;
     if (camera.position.y < floorY) { camera.position.y = floorY; camera.lookAt(controls.target); }
