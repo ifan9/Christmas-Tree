@@ -959,6 +959,25 @@ const windowTex = createWindowTex();
 const ironMat = new THREE.MeshStandardMaterial({ color: 0x1a202c, metalness: 0.78, roughness: 0.3 });
 const lampGlowMat = new THREE.MeshStandardMaterial({ color: 0xffe8a6, emissive: 0xffb84d, emissiveIntensity: 2.0, toneMapped: false });
 const snowMat = new THREE.MeshStandardMaterial({ color: 0xe6f0fc, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.35, bumpMap: snowBumpTex, bumpScale: 0.04 });
+const roofSnowMat = new THREE.MeshStandardMaterial({ color: 0xf0f6ff, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.06 });
+const addSnowGableCap = (parent, w, d, rh, baseY) => {
+  const halfW = w / 2, slopeLen = Math.hypot(halfW, rh) + 0.14;
+  const ang = Math.atan2(rh, halfW);
+  const thick = 0.24, depth = d + 0.18;
+  [-1, 1].forEach((side) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, thick, depth), roofSnowMat);
+    const nx = side * Math.sin(ang), ny = Math.cos(ang);
+    slab.position.set(side * (halfW * 0.5) + nx * (thick * 0.5 + 0.07), baseY + rh * 0.5 + ny * (thick * 0.5 + 0.07), 0);
+    slab.rotation.z = -side * ang;
+    slab.castShadow = slab.receiveShadow = true;
+    parent.add(slab);
+  });
+  const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, depth, 10), roofSnowMat);
+  ridge.rotation.x = Math.PI / 2;
+  ridge.position.set(0, baseY + rh + 0.11, 0);
+  ridge.castShadow = ridge.receiveShadow = true;
+  parent.add(ridge);
+};
 const doorMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.82 });
 const ribbonRedMat = new THREE.MeshStandardMaterial({ color: 0xc81e32, roughness: 0.42, metalness: 0.15 });
 const wreathPineMat = new THREE.MeshStandardMaterial({ color: 0x165232, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.2 });
@@ -1046,8 +1065,9 @@ HOUSE_SPOTS.forEach((spot, i) => {
   if (spot.church) {
     const nv = new THREE.Mesh(new THREE.BoxGeometry(6.4, 5.8, 4.8), houseWallMats[1]); nv.position.y = 2.9; nv.castShadow = nv.receiveShadow = true; g.add(nv);
     const tw = new THREE.Mesh(new THREE.BoxGeometry(2.6, 10.6, 2.6), houseWallMats[1]); tw.position.set(0, 5.3, 1.3); tw.castShadow = tw.receiveShadow = true; g.add(tw);
-    const sp = new THREE.Mesh(new THREE.ConeGeometry(2.1, 6.2, 4), snowMat); sp.rotation.y = 0.785; sp.position.set(0, 13.7, 1.3); sp.castShadow = true; g.add(sp);
-    const rf = new THREE.Mesh(makeGableRoofGeo(7.3, 5.6, 3.0), snowMat); rf.position.y = 5.68; rf.castShadow = rf.receiveShadow = true; g.add(rf);
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(2.1, 6.2, 4), roofSnowMat); sp.rotation.y = 0.785; sp.position.set(0, 13.7, 1.3); sp.castShadow = true; g.add(sp);
+    const rf = new THREE.Mesh(makeGableRoofGeo(7.3, 5.6, 3.0), roofSlateMat); rf.position.y = 5.68; rf.castShadow = rf.receiveShadow = true; g.add(rf);
+    addSnowGableCap(g, 7.3, 5.6, 3.0, 5.68);
     const rs = new THREE.Mesh(new THREE.CircleGeometry(0.85, 20), warmWinMat); rs.position.set(0, 6.8, 2.63); g.add(rs);
     [-2.0, 2.0].forEach((wx) => { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.1), warmWinMat); w.position.set(wx, 3.0, 2.43); g.add(w); });
     const dr = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.05, 0.14), doorMat); dr.position.set(0, 1.05, 2.62); g.add(dr);
@@ -1058,9 +1078,9 @@ HOUSE_SPOTS.forEach((spot, i) => {
     const w = 4.2 + (i % 3) * 1.15, h = 4.0 + (i % 3) * 1.05, d = 3.8 + (i % 2) * 0.8, rh = h * 0.54;
     const bd = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), houseWallMats[i % 4]); bd.position.y = h / 2; bd.castShadow = bd.receiveShadow = true; g.add(bd);
     const rb = new THREE.Mesh(makeGableRoofGeo(w + 0.9, d + 0.8, rh), roofSlateMat); rb.position.y = h - 0.08; rb.castShadow = rb.receiveShadow = true; g.add(rb);
-    const rs = new THREE.Mesh(makeGableRoofGeo(w + 0.9, d + 0.8, rh * 0.86), snowMat); rs.position.y = h + 0.14; rs.castShadow = rs.receiveShadow = true; g.add(rs);
+    addSnowGableCap(g, w + 0.9, d + 0.8, rh, h - 0.08);
     const ch = new THREE.Mesh(new THREE.BoxGeometry(0.66, 1.9, 0.66), roofSlateMat); ch.position.set(w * 0.24, h + rh * 0.52, 0.2); ch.castShadow = true; g.add(ch);
-    const chCap = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.16, 0.78), snowMat); chCap.position.set(w * 0.24, h + rh * 0.52 + 0.98, 0.2); g.add(chCap);
+    const chCap = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.16, 0.78), roofSnowMat); chCap.position.set(w * 0.24, h + rh * 0.52 + 0.98, 0.2); g.add(chCap);
     const dr = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.7, 0.12), doorMat); dr.position.set(0, 0.86, d / 2 + 0.04); g.add(dr);
     const dw = makeWreath(0.88); dw.position.set(0, 1.28, d / 2 + 0.15); g.add(dw);
     // Evergreen garland swag across front eave
@@ -1074,8 +1094,6 @@ HOUSE_SPOTS.forEach((spot, i) => {
     if (i % 2 === 0) addMiniSpruce(g, (i % 4 === 0 ? -1 : 1) * (w * 0.34), d / 2 + 0.65);
     const cols = w > 5 ? [-1.55, 0, 1.55] : [-1.05, 1.05], rows = h > 4.8 ? [h * 0.44, h * 0.76] : [h * 0.6];
     rows.forEach((wy) => cols.forEach((wx) => { const wn = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 1.0), warmWinMat); wn.position.set(wx, wy, d / 2 + 0.04); g.add(wn); }));
-    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: softGlowTex, color: 0xffbe60, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false }));
-    gl.position.set(0, h * 0.52, d / 2 + 0.6); gl.scale.set(w * 1.4, h * 1.1, 1); g.add(gl);
     g.updateMatrixWorld(true);
     chimneyTops.push(new THREE.Vector3(w * 0.24, h + rh * 0.52 + 1.12, 0.2).applyMatrix4(g.matrixWorld));
   }
@@ -1145,7 +1163,7 @@ const addLamp = (x, z, lit = false, faceAngle = 0) => {
 });
 
 const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85, bumpMap: wallBumpTex, bumpScale: 0.05 });
-[0.65, 2.48, -0.98, -2.35].forEach((a, bIdx) => {
+[0.65, 2.74, -0.98, -2.35].forEach((a, bIdx) => {
   const x = Math.cos(a) * 7.9, z = Math.sin(a) * 7.9, gy = getTerrainHeight(x, z), g = new THREE.Group();
   g.position.set(x, gy, z); g.lookAt(0, GROUND_Y, 0);
   const s = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.65), woodMat); s.position.y = 0.68; s.castShadow = s.receiveShadow = true; g.add(s);
@@ -1346,8 +1364,8 @@ const makePopupTex = (text, bg = 'rgba(18, 28, 48, 0.88)', border = '#f6d379', c
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 };
 
-// Hot Chocolate & Eggnog Vendor Cart near the tree (NE plaza)
-const cartPos = { x: 5.4, z: -2.8 };
+// Hot Chocolate & Eggnog Vendor Cart nestled in the snow outside the NE plaza rim (clear of walkways)
+const cartPos = { x: 9.6, z: -3.4 };
 const CART_SPOTS = [];
 let cartVendor = null, cartPopupSprite = null, cartSteamGeo = null, cartSteamPos = null, cartSteamMeta = null;
 const CART_MSGS = ['☕ Hot Cocoa!', '🥚 Sweet Eggnog!', 'So Warm! ✨', '☕ Fresh & Cozy!'];
@@ -1473,6 +1491,7 @@ const chooseNextActivity = (w) => {
   w.mesh.userData.leftLeg.position.set(-0.1, 0.28, 0);
   w.mesh.userData.rightLeg.position.set(0.1, 0.28, 0);
   w.stallTimer = 0;
+  w.tripTimer = 0;
   const roll = Math.random();
   if (roll < 0.24) {
     const freeCart = CART_SPOTS.findIndex((cs) => cs.occupant === null);
@@ -1496,20 +1515,21 @@ const chooseNextActivity = (w) => {
   w.act = 'WALK'; w.tx = next.x; w.tz = next.z;
 };
 
-// Singing Carolers Group of 5 near SW foreground edge of tree (clear of benches, lamps & streets)
-const carolersCenter = new THREE.Vector3(-4.4, GROUND_Y, 4.6);
-OBSTACLES.push({ x: carolersCenter.x, z: carolersCenter.z, r: 2.15, benchIdx: -1 });
+// Singing Carolers Group of 5 right along the SW circle edge, facing the tree (clear of walkway & benches)
+const carolMidA = 2.12, carolR = 7.75;
+const carolersCenter = new THREE.Vector3(Math.cos(carolMidA) * carolR, GROUND_Y, Math.sin(carolMidA) * carolR);
 const carolers = [];
 for (let i = 0; i < 5; i++) {
-  const arcA = -0.95 + (i / 4) * 1.9;
-  const cx = carolersCenter.x + Math.sin(arcA) * 1.45;
-  const cz = carolersCenter.z + Math.cos(arcA) * 1.05 - 0.6;
+  const a = 1.88 + (i / 4) * 0.48;
+  const cx = Math.cos(a) * carolR;
+  const cz = Math.sin(a) * carolR;
   const pal = COAT_PALS[(i + 1) % COAT_PALS.length];
   const cv = createVillager({ ...pal, hasSongbook: i !== 2, hasLantern: i === 2, lanternLight: i === 2 });
   cv.position.set(cx, getTerrainHeight(cx, cz), cz);
-  cv.lookAt(0, GROUND_Y, 0);
+  cv.rotation.set(0, Math.atan2(-cx, -cz), 0);
   cv.scale.setScalar(i === 1 || i === 3 ? 0.94 : 1.0);
   townWorld.add(cv);
+  OBSTACLES.push({ x: cx, z: cz, r: 0.72, benchIdx: -1 });
   carolers.push({ mesh: cv, baseY: cv.position.y, baseRotY: cv.rotation.y, phase: i * 1.15 });
 }
 
@@ -1542,8 +1562,8 @@ for (let i = 0; i < W_CNT; i++) {
     mesh: v, x: start.x, z: start.z, tx: tgt.x, tz: tgt.z,
     speed: 1.05 + Math.random() * 0.55, phase: Math.random() * 6.283,
     heading: Math.atan2(tgt.x - start.x, tgt.z - start.z),
-    snowWanderer, stepDist: 0, footSide: 1,
-    act: 'WALK', actTimer: 0, stallTimer: 0, benchIdx: -1, cartSpotIdx: -1
+    snowWanderer, stepDist: 0, footSide: 1, avoidDir: i % 2 === 0 ? 1 : -1,
+    act: 'WALK', actTimer: 0, stallTimer: 0, tripTimer: 0, benchIdx: -1, cartSpotIdx: -1
   });
 }
 
@@ -2531,39 +2551,88 @@ function animate(now) {
       }
 
       const dx = w.tx - w.x, dz = w.tz - w.z, dist = Math.hypot(dx, dz);
-      if (dist < (w.act === 'WALK' ? 0.72 : 0.48)) {
+      w.tripTimer += dt;
+      if (dist < (w.act === 'WALK' ? 0.72 : 0.52)) {
         if (w.act === 'TO_BENCH') { w.act = 'SIT'; w.actTimer = 6 + Math.random() * 5; continue; }
         if (w.act === 'TO_CART') { w.act = 'AT_CART'; w.actTimer = 4 + Math.random() * 3; continue; }
         chooseNextActivity(w);
+      } else if (w.tripTimer > 16) {
+        chooseNextActivity(w);
       } else {
+        // Goal direction with smooth tree-bypass routing around r = 6.4 if segment crosses tree
+        let dirX = dx / dist, dirZ = dz / dist;
+        const proj = -(w.x * dirX + w.z * dirZ);
+        if (proj > 0 && proj < dist) {
+          const cx = w.x + dirX * proj, cz = w.z + dirZ * proj;
+          if (Math.hypot(cx, cz) < 5.25) {
+            const cross = w.x * w.tz - w.z * w.tx;
+            const side = cross >= 0 ? 1 : -1;
+            const curA = Math.atan2(w.z, w.x) + side * 0.82;
+            const wx = Math.cos(curA) * 6.4 - w.x, wz = Math.sin(curA) * 6.4 - w.z;
+            const wl = Math.hypot(wx, wz) || 1;
+            dirX = wx / wl; dirZ = wz / wl;
+          }
+        }
+        // Smooth tangential obstacle steering around all props
+        for (let oi = 0; oi < OBSTACLES.length; oi++) {
+          const ob = OBSTACLES[oi];
+          if (w.act === 'TO_BENCH' && ob.benchIdx === w.benchIdx) continue;
+          const tox = ob.x - w.x, toz = ob.z - w.z, od = Math.hypot(tox, toz);
+          const avoidR = ob.r + 0.95;
+          if (od < avoidR && od > 0.001) {
+            const ux = tox / od, uz = toz / od;
+            const into = dirX * ux + dirZ * uz;
+            if (into > 0) {
+              const weight = (1 - od / avoidR) * 1.45;
+              const tx1 = -uz, tz1 = ux, tx2 = uz, tz2 = -ux;
+              const pick1 = tx1 * dirX + tz1 * dirZ >= tx2 * dirX + tz2 * dirZ;
+              const sx = pick1 ? tx1 : tx2, sz = pick1 ? tz1 : tz2;
+              dirX += sx * weight; dirZ += sz * weight;
+            }
+          }
+        }
+        // Right-hand pedestrian sidestepping so villagers pass smoothly instead of deadlocking
+        for (let j = 0; j < walkers.length; j++) {
+          if (j === i || walkers[j].act === 'SIT') continue;
+          const ox = walkers[j].x - w.x, oz = walkers[j].z - w.z, sd = Math.hypot(ox, oz);
+          if (sd > 0.001 && sd < 1.2) {
+            const ux = ox / sd, uz = oz / sd;
+            if (dirX * ux + dirZ * uz > -0.1) {
+              const sid = (1 - sd / 1.2) * 1.15 * w.avoidDir;
+              dirX += -uz * sid; dirZ += ux * sid;
+            }
+          }
+        }
+        const dl = Math.hypot(dirX, dirZ) || 1;
+        dirX /= dl; dirZ /= dl;
         const step = Math.min(dist, w.speed * dt);
-        let nx = w.x + (dx / dist) * step, nz = w.z + (dz / dist) * step;
-        // Strict obstacle push/slide (ignore only the bench currently targeted to sit on)
+        let nx = w.x + dirX * step, nz = w.z + dirZ * step;
+        // Hard minimum radius clamp so nobody ever clips through objects
         for (let oi = 0; oi < OBSTACLES.length; oi++) {
           const ob = OBSTACLES[oi];
           if (w.act === 'TO_BENCH' && ob.benchIdx === w.benchIdx) continue;
           const odx = nx - ob.x, odz = nz - ob.z, od = Math.hypot(odx, odz);
           if (od < ob.r) {
-            const safeR = ob.r + 0.06;
+            const safeR = ob.r + 0.05;
             if (od > 0.001) { nx = ob.x + (odx / od) * safeR; nz = ob.z + (odz / od) * safeR; }
             else { nx += safeR; }
           }
         }
-        // Soft villager-to-villager separation
+        // Gentle radial separation only at close contact
         for (let j = 0; j < walkers.length; j++) {
           if (j === i || walkers[j].act === 'SIT') continue;
           const sdx = nx - walkers[j].x, sdz = nz - walkers[j].z, sd = Math.hypot(sdx, sdz);
-          if (sd > 0.001 && sd < 0.75) { const p = (0.75 - sd) * 0.5; nx += (sdx / sd) * p; nz += (sdz / sd) * p; }
+          if (sd > 0.001 && sd < 0.62) { const p = (0.62 - sd) * 0.45; nx += (sdx / sd) * p; nz += (sdz / sd) * p; }
         }
         const moved = Math.hypot(nx - w.x, nz - w.z);
-        if (moved < w.speed * dt * 0.25) { w.stallTimer += dt; if (w.stallTimer > 1.8) chooseNextActivity(w); }
+        if (moved < w.speed * dt * 0.22) { w.stallTimer += dt; if (w.stallTimer > 1.2) chooseNextActivity(w); }
         else w.stallTimer = 0;
         w.x = nx; w.z = nz;
-        const wantH = Math.atan2(dx, dz);
+        const wantH = Math.atan2(dirX, dirZ);
         let dh = wantH - w.heading;
         while (dh > Math.PI) dh -= 6.283185;
         while (dh < -Math.PI) dh += 6.283185;
-        w.heading += dh * Math.min(1, dt * 4.5);
+        w.heading += dh * Math.min(1, dt * 5.2);
         w.phase += moved * 4.2;
         w.stepDist += moved;
         const onSnow = Math.hypot(w.x, w.z) > 8.2 && distToStreet(w.x, w.z) > 1.85;
