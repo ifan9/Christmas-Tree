@@ -13,6 +13,26 @@ This document captures a review of the current single-file implementation ([inde
 
 ---
 
+## Target Architecture & Approved Spec
+
+The following decisions are confirmed for upgrading **Lumina Noël** toward a more lifelike look across PC/Mac, iPad, iPhone, and Android:
+
+- **Hybrid 3D Realism Architecture**: Combine modular Draco-compressed `.glb` assets (alpine cottages, church, street lamps, benches, pine sprigs, ornaments) with custom GLSL shaders (multi-curtain FBM aurora borealis, layered wind-blown snow, ground snow sparkle), `PMREMGenerator` night-sky reflections, and soft directional shadows (`PCFSoftShadowMap`).
+- **2K Resolution & 10 MB Photo Policy**:
+  - Starter `photos/` folder kept **≤ 10 MB total** at **2K (`2048px` max edge)** with EXIF orientation baked into pixels.
+  - Per-file upload cap of **10 MB** (`MAX_PHOTO_FILE_BYTES = 10 * 1024 * 1024`) with user toast feedback.
+  - **Split resolution pipeline**: Keep **2K (`2048px`)** images for the fullscreen Memory Gallery `<img>` display, while generating device-adaptive WebGL 3D card textures (`1024px` on desktop/iPad, `512px` on mobile phones) so hanging up to 36 Polaroids stays within iOS Safari VRAM limits.
+  - **Environment maps & textures**: 2K (`2048×2048`) village ground texture with procedural bump/roughness maps, `4096×2048` (desktop) / `2048×1024` (mobile) sky panorama, and 2K KTX2 PBR atlases for Stage 2 `.glb` models.
+- **Slower, Natural Motion**: Reduce idle `treeGroup.rotation.y` from `0.22` → `0.055 rad/s` in `TREE` mode and `0.13` → `0.045 rad/s` in `SCATTER` mode so the scene feels serene and grounded.
+
+### Staged Delivery Roadmap
+
+- **Stage 1 (`feat/realism-stage-1`)**: 2K starter photo compression (≤ 10 MB total) with EXIF rotation baked in, 10 MB per-photo upload limit + dual-resolution 2K/WebGL pipeline, slower tree rotation, `PMREMGenerator` night-sky reflections + `PCFSoftShadowMap` shadows, 2K/4K sky panorama & 2K PBR snowy ground with snow sparkle, multi-curtain 2D FBM GLSL aurora, layered wind-blown alpha snow, organic pine/needle shading & alpha-tested bough sprigs, mullioned cottage windows + gable roofs + chimney smoke, and Priority 1 bug fixes (`PLAYLIST` sync, hoisted animation vectors, safe DOM rendering, audio blob URL cleanup, WebGL context-loss guard, accessibility).
+- **Stage 2 (`feat/realism-stage-2`)**: Modular `.glb` assets (`GLTFLoader` + `DRACOLoader` + `KTX2Loader`) for alpine cottages, church, street lamps, benches, pine boughs, and hero ornaments with progressive fade-in.
+- **Stage 3**: Audio-reactive lighting (`AnalyserNode`), lighting/weather presets, `IndexedDB` persistence, postcard export, and ES module split.
+
+---
+
 ## Priority 1 — Bugs, Performance & Asset Fixes
 
 These address concrete issues found in the current code and assets.
