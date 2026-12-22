@@ -1247,6 +1247,7 @@ const OBSTACLES = [{ x: 0, z: 0, r: 4.85, benchIdx: -1 }];
 const BENCHES = [];
 
 const chimneyTops = [];
+const flueMat = new THREE.MeshStandardMaterial({ color: 0x0d1016, roughness: 0.98, metalness: 0.0 });
 HOUSE_SPOTS.forEach((spot, i) => {
   const x = spot.x, z = spot.z, y = getTerrainHeight(x, z);
   OBSTACLES.push({ x, z, r: spot.church ? 4.4 : 3.6, benchIdx: -1 });
@@ -1270,8 +1271,14 @@ HOUSE_SPOTS.forEach((spot, i) => {
     const bd = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), houseWallMats[i % 4]); bd.position.y = h / 2; bd.castShadow = bd.receiveShadow = true; g.add(bd);
     const rb = new THREE.Mesh(makeGableRoofGeo(w + 0.9, d + 0.8, rh), roofSlateMat); rb.position.y = h - 0.08; rb.castShadow = rb.receiveShadow = true; g.add(rb);
     addSnowGableCap(g, w + 0.9, d + 0.8, rh, h - 0.08);
-    const ch = new THREE.Mesh(new THREE.BoxGeometry(0.66, 1.9, 0.66), roofSlateMat); ch.position.set(w * 0.24, h + rh * 0.52, 0.2); ch.castShadow = true; g.add(ch);
-    const chCap = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.16, 0.78), roofSnowMat); chCap.position.set(w * 0.24, h + rh * 0.52 + 0.98, 0.2); g.add(chCap);
+    const chX = w * 0.24, chY = h + rh * 0.52, chZ = 0.2;
+    const ch = new THREE.Mesh(new THREE.BoxGeometry(0.66, 1.9, 0.66), roofSlateMat); ch.position.set(chX, chY, chZ); ch.castShadow = true; g.add(ch);
+    // Open recessed dark soot flue + snow rim along the outer perimeter only
+    const flue = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.46), flueMat); flue.position.set(chX, chY + 0.93, chZ); g.add(flue);
+    const rFB1 = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.14, 0.15), roofSnowMat); rFB1.position.set(chX, chY + 0.98, chZ + 0.325); g.add(rFB1);
+    const rFB2 = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.14, 0.15), roofSnowMat); rFB2.position.set(chX, chY + 0.98, chZ - 0.325); g.add(rFB2);
+    const rLR1 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.50), roofSnowMat); rLR1.position.set(chX + 0.325, chY + 0.98, chZ); g.add(rLR1);
+    const rLR2 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.50), roofSnowMat); rLR2.position.set(chX - 0.325, chY + 0.98, chZ); g.add(rLR2);
     const dr = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.7, 0.12), doorMat); dr.position.set(0, 0.86, d / 2 + 0.04); g.add(dr);
     const dw = makeWreath(0.88); dw.position.set(0, 1.28, d / 2 + 0.15); g.add(dw);
     // Evergreen garland swag across front eave
@@ -1282,11 +1289,11 @@ HOUSE_SPOTS.forEach((spot, i) => {
     ]), 16, 0.11, 6, false);
     g.add(new THREE.Mesh(swGeo, wreathPineMat));
     addRoofLights(g, w, h, d, rh, d / 2 + 0.48);
-    if (i % 2 === 0) addMiniSpruce(g, (i % 4 === 0 ? -1 : 1) * (w * 0.34), d / 2 + 0.65);
+    if (i % 2 === 0) addMiniSpruce(g, (i % 4 === 0 ? -1 : 1) * (w * 0.39), d / 2 + 0.65);
     const cols = w > 5 ? [-1.55, 0, 1.55] : [-1.05, 1.05], rows = h > 4.8 ? [h * 0.44, h * 0.76] : [h * 0.6];
     rows.forEach((wy) => cols.forEach((wx) => { const wn = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 1.0), warmWinMat); wn.position.set(wx, wy, d / 2 + 0.04); g.add(wn); }));
     g.updateMatrixWorld(true);
-    chimneyTops.push(new THREE.Vector3(w * 0.24, h + rh * 0.52 + 1.12, 0.2).applyMatrix4(g.matrixWorld));
+    chimneyTops.push(new THREE.Vector3(chX, chY + 1.05, chZ).applyMatrix4(g.matrixWorld));
     winOff = d * 0.5 + 0.65; winY = h * 0.55; shH = h * 0.9; shW = w * 0.88; shContactW = Math.max(w, d) * 0.9;
   }
   const winLightIdx = VILLAGE_LIGHTS.length;
@@ -1431,6 +1438,7 @@ for (let i = 0; i < 24; i++) {
   const a = (i / 24) * 6.283 + 0.18;
   const dist = 17 + (i % 4) * 4.2, x = Math.cos(a) * dist, z = Math.sin(a) * dist;
   if (distToStreet(x, z) < 4.8) continue;
+  if (distToHousePath(x, z) < 3.2) continue;
   if (HOUSE_SPOTS.some((hs) => Math.hypot(hs.x - x, hs.z - z) < 5.8)) continue;
   const hs = 0.78 + (i % 3) * 0.34;
   const p = new THREE.Group(); p.position.set(x, getTerrainHeight(x, z), z);
@@ -2167,37 +2175,157 @@ let santaArm = null, rudolphHalo = null;
   townWorld.add(santaGroup);
 })();
 
-const SMAG_MAX = 90;
+// Sparkling pixie-dust ribbon trailing behind Santa's sleigh
+const SMAG_MAX = isMobile ? 220 : 340;
 const sMagGeo = new THREE.BufferGeometry();
-const sMagPos = new Float32Array(SMAG_MAX * 3), sMagBirth = new Float32Array(SMAG_MAX);
+const sMagPos = new Float32Array(SMAG_MAX * 3), sMagVel = new Float32Array(SMAG_MAX * 3);
+const sMagCol = new Float32Array(SMAG_MAX * 3), sMagBirth = new Float32Array(SMAG_MAX), sMagPhase = new Float32Array(SMAG_MAX);
 sMagPos.fill(-999); sMagBirth.fill(-999);
 sMagGeo.setAttribute('position', new THREE.BufferAttribute(sMagPos, 3));
+sMagGeo.setAttribute('aVel', new THREE.BufferAttribute(sMagVel, 3));
+sMagGeo.setAttribute('aCol', new THREE.BufferAttribute(sMagCol, 3));
 sMagGeo.setAttribute('aBirth', new THREE.BufferAttribute(sMagBirth, 1));
+sMagGeo.setAttribute('aPhase', new THREE.BufferAttribute(sMagPhase, 1));
 const sMagU = { uTime: { value: 0 }, uDpr: { value: Math.min(devicePixelRatio, isMobile ? 1.5 : 2) } };
 const sMagMat = new THREE.ShaderMaterial({
-  uniforms: sMagU, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  uniforms: sMagU, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
   vertexShader: `
-    attribute float aBirth; varying float vFade; uniform float uTime; uniform float uDpr;
+    attribute float aBirth; attribute vec3 aVel; attribute vec3 aCol; attribute float aPhase;
+    varying float vFade; varying vec3 vCol; varying float vTwinkle;
+    uniform float uTime; uniform float uDpr;
     void main() {
       float age = uTime - aBirth;
-      vFade = (aBirth < -100.0 || age > 2.4) ? 0.0 : pow(1.0 - clamp(age / 2.4, 0.0, 1.0), 1.6);
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      gl_PointSize = clamp(uDpr * (5.5 + vFade * 4.5) * (24.0 / max(6.0, -mv.z)), 2.0, 16.0);
+      float life = 4.2;
+      vFade = (aBirth < -100.0 || age < 0.0 || age > life) ? 0.0 : pow(1.0 - clamp(age / life, 0.0, 1.0), 1.45);
+      vCol = aCol;
+      vTwinkle = 0.6 + 0.4 * sin(uTime * 10.0 + aPhase * 6.283);
+      vec3 p = position + aVel * age + vec3(
+        sin(age * 2.4 + aPhase * 6.283) * 0.35 * min(1.0, age * 0.6),
+        -0.38 * age * age * 0.16 - 0.32 * age,
+        cos(age * 2.0 + aPhase * 6.283) * 0.25 * min(1.0, age * 0.6)
+      );
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_PointSize = clamp(uDpr * (9.5 + vFade * 9.5 * vTwinkle) * (26.0 / max(6.0, -mv.z)), 3.0, 28.0);
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
-    varying float vFade;
+    varying float vFade; varying vec3 vCol; varying float vTwinkle;
     void main() {
       if (vFade <= 0.01) discard;
-      float d = length(gl_PointCoord - 0.5);
+      vec2 uv = gl_PointCoord - 0.5;
+      float d = length(uv);
       if (d > 0.5) discard;
-      float core = pow(1.0 - d * 2.0, 1.8);
-      gl_FragColor = vec4(1.0, 0.88, 0.45, core * vFade * 0.92);
+      // Soft glowing orb + twinkling 4-point pixie star cross
+      float core = pow(max(0.0, 1.0 - d * 2.0), 2.1);
+      float rayX = smoothstep(0.06, 0.0, abs(uv.y)) * smoothstep(0.5, 0.05, abs(uv.x));
+      float rayY = smoothstep(0.06, 0.0, abs(uv.x)) * smoothstep(0.5, 0.05, abs(uv.y));
+      float star = clamp(core + (rayX + rayY) * 0.72 * vTwinkle, 0.0, 1.0);
+      gl_FragColor = vec4(vCol * (1.15 + vTwinkle * 0.55), star * vFade * 0.96);
     }`
 });
-townWorld.add(new THREE.Points(sMagGeo, sMagMat));
+const sMagPoints = new THREE.Points(sMagGeo, sMagMat);
+sMagPoints.frustumCulled = false;
+townWorld.add(sMagPoints);
 let sMagHead = 0, sMagSpawn = 0;
-const santaState = { active: false, t: 0, dur: 9.5, nextAt: 6.5, dir: 1, alt: 9.6, zBase: -17 };
+const PIXIE_COLORS = [
+  [1.0, 0.88, 0.42],
+  [1.0, 0.97, 0.85],
+  [1.0, 0.72, 0.52],
+  [0.72, 0.94, 1.0]
+];
+const emitPixieDust = (x, y, z, count, spread = 0.75, nowEl = 0) => {
+  for (let i = 0; i < count; i++) {
+    const c = PIXIE_COLORS[(sMagHead + i) % PIXIE_COLORS.length];
+    sMagPos.set([
+      x + (Math.random() - 0.5) * spread,
+      y + (Math.random() - 0.5) * (spread * 0.65),
+      z + (Math.random() - 0.5) * spread
+    ], sMagHead * 3);
+    sMagVel.set([
+      (Math.random() - 0.5) * 0.75,
+      0.15 + Math.random() * 0.55,
+      (Math.random() - 0.5) * 0.65
+    ], sMagHead * 3);
+    sMagCol.set(c, sMagHead * 3);
+    sMagBirth[sMagHead] = nowEl;
+    sMagPhase[sMagHead] = Math.random();
+    sMagHead = (sMagHead + 1) % SMAG_MAX;
+  }
+  sMagGeo.attributes.position.needsUpdate = true;
+  sMagGeo.attributes.aVel.needsUpdate = true;
+  sMagGeo.attributes.aCol.needsUpdate = true;
+  sMagGeo.attributes.aBirth.needsUpdate = true;
+  sMagGeo.attributes.aPhase.needsUpdate = true;
+};
+
+// Parachuting presents dropped by Santa during flybys (reusable pool of 6)
+const paraCanopyTex = (() => {
+  const W = 256, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#c81e32' : '#fff6e4';
+    ctx.fillRect(i * 32, 0, 32, H);
+  }
+  ctx.fillStyle = '#f6d379';
+  ctx.fillRect(0, H - 14, W, 10);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
+  return t;
+})();
+const paraCanopyGeo = new THREE.SphereGeometry(0.82, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52);
+const paraCanopyMat = new THREE.MeshStandardMaterial({ map: paraCanopyTex, side: THREE.DoubleSide, roughness: 0.72, metalness: 0.05 });
+const paraCordMat = new THREE.MeshBasicMaterial({ color: 0xf6e6c4 });
+const paraGiftPals = [
+  [0xc81e32, 0xf6d379], [0x156e43, 0xf6d379], [0x1f4b99, 0xe8effa],
+  [0xd9a738, 0xa81624], [0x7c2257, 0xf5d68a], [0x1d7874, 0xf8e5a0]
+];
+const paraGifts = [];
+const cordUp = new THREE.Vector3(0, 1, 0);
+for (let i = 0; i < 6; i++) {
+  const [wc, rc] = paraGiftPals[i % paraGiftPals.length];
+  const group = new THREE.Group();
+  group.visible = false;
+  const boxGroup = new THREE.Group();
+  const bm = new THREE.MeshStandardMaterial({ color: wc, roughness: 0.48, metalness: 0.16 });
+  const rm = new THREE.MeshStandardMaterial({ color: rc, roughness: 0.28, metalness: 0.68 });
+  const bx = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 0.56), bm); bx.castShadow = true; boxGroup.add(bx);
+  boxGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.53, 0.1), rm));
+  boxGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.53, 0.59), rm));
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.032, 6, 12), rm);
+  bow.position.y = 0.28; bow.rotation.x = Math.PI / 2; boxGroup.add(bow);
+  group.add(boxGroup);
+
+  const chuteGroup = new THREE.Group();
+  chuteGroup.position.set(0, 0.25, 0);
+  const canopy = new THREE.Mesh(paraCanopyGeo, paraCanopyMat);
+  canopy.position.y = 1.05; canopy.castShadow = true; chuteGroup.add(canopy);
+  for (let c = 0; c < 4; c++) {
+    const a = (c / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const p0 = new THREE.Vector3(0, 0.02, 0);
+    const p1 = new THREE.Vector3(Math.cos(a) * 0.78, 1.02, Math.sin(a) * 0.78);
+    const dir = p1.clone().sub(p0);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, dir.length(), 4), paraCordMat);
+    cord.position.copy(p0).addScaledVector(dir, 0.5);
+    cord.quaternion.setFromUnitVectors(cordUp, dir.normalize());
+    chuteGroup.add(cord);
+  }
+  group.add(chuteGroup);
+
+  const glint = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: softGlowTex, color: 0xffe4a0, transparent: true, opacity: 0.44,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  glint.position.y = 0.18; glint.scale.set(1.55, 1.55, 1); group.add(glint);
+
+  townWorld.add(group);
+  paraGifts.push({
+    group, boxGroup, chuteGroup, glint,
+    active: false, phase: 'FALL', age: 0, landAge: 0,
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, swayPh: Math.random() * 6.283
+  });
+}
+
+const santaState = { active: false, t: 0, dur: 9.5, nextAt: 6.5, dir: 1, alt: 9.6, zBase: -15, nextDropU: 0.2 };
 
 // Floating golden musical notes drifting up from the carolers
 const createNoteTex = () => {
@@ -3377,7 +3505,8 @@ function animate(now) {
       santaState.active = true; santaState.t = 0;
       santaState.dir = Math.random() < 0.5 ? 1 : -1;
       santaState.alt = 9.0 + Math.random() * 2.2;
-      santaState.zBase = -15 - Math.random() * 7;
+      santaState.zBase = -12 - Math.random() * 8;
+      santaState.nextDropU = 0.18 + Math.random() * 0.07;
       santaGroup.visible = true;
     }
     if (santaState.active) {
@@ -3406,14 +3535,76 @@ function animate(now) {
           const rl = reindeerLegs[li];
           rl.mesh.rotation.x = Math.sin(el * 11.0 + rl.phase) * (rl.front ? 0.65 : -0.65);
         }
+        // Rich shimmering pixie-dust ribbon trailing from the sleigh runners & rear hull
         sMagSpawn += dt;
-        if (sMagSpawn >= 0.04) {
+        if (sMagSpawn >= 0.025) {
           sMagSpawn = 0;
-          sMagPos.set([sx + (Math.random() - 0.5) * 1.1, sy + 0.35 + (Math.random() - 0.5) * 0.6, sz + (Math.random() - 0.5) * 0.9], sMagHead * 3);
-          sMagBirth[sMagHead] = el;
-          sMagHead = (sMagHead + 1) % SMAG_MAX;
-          sMagGeo.attributes.position.needsUpdate = true;
-          sMagGeo.attributes.aBirth.needsUpdate = true;
+          emitPixieDust(sx - santaState.dir * 1.1, sy + 0.32, sz, isMobile ? 2 : 4, 0.85, el);
+        }
+        // Drop presents with small parachutes along the flyby
+        if (u >= santaState.nextDropU && u <= 0.84) {
+          santaState.nextDropU += 0.17 + Math.random() * 0.06;
+          const slot = paraGifts.find((pg) => !pg.active);
+          if (slot) {
+            slot.active = true; slot.phase = 'FALL'; slot.age = 0; slot.landAge = 0;
+            slot.x = sx; slot.y = sy + 0.25; slot.z = sz;
+            slot.vx = santaState.dir * 2.2; slot.vy = -0.8; slot.vz = (Math.random() - 0.5) * 0.8;
+            slot.swayPh = Math.random() * 6.283;
+            slot.group.position.set(slot.x, slot.y, slot.z);
+            slot.group.rotation.set(0, Math.random() * 6.283, 0);
+            slot.group.scale.setScalar(1);
+            slot.chuteGroup.visible = true;
+            slot.chuteGroup.scale.setScalar(0.25);
+            slot.group.visible = true;
+            emitPixieDust(sx, sy + 0.25, sz, 6, 0.9, el);
+          }
+        }
+      }
+    }
+
+    // Animate parachuting presents floating gently down to the snowy village
+    for (let i = 0; i < paraGifts.length; i++) {
+      const pg = paraGifts[i];
+      if (!pg.active) continue;
+      if (pg.phase === 'FALL') {
+        pg.age += dt;
+        const openScale = Math.min(1, 0.25 + (pg.age / 0.6) * 0.75);
+        pg.chuteGroup.scale.setScalar(openScale);
+        const damp = Math.exp(-1.8 * dt);
+        pg.vx *= damp; pg.vz *= damp;
+        pg.vy = THREE.MathUtils.lerp(pg.vy, -2.05, Math.min(1, dt * 2.4));
+        pg.x += pg.vx * dt;
+        pg.y += pg.vy * dt;
+        pg.z += pg.vz * dt;
+        pg.group.position.set(pg.x, pg.y, pg.z);
+        pg.group.rotation.z = Math.sin(pg.age * 2.3 + pg.swayPh) * 0.24;
+        pg.group.rotation.x = Math.cos(pg.age * 1.8 + pg.swayPh) * 0.12;
+        pg.boxGroup.rotation.y += dt * 0.45;
+        pg.glint.material.opacity = 0.34 + Math.sin(el * 5.0 + pg.swayPh) * 0.12;
+        const gy = getTerrainHeight(pg.x, pg.z) + 0.26;
+        if (pg.y <= gy) {
+          pg.y = gy;
+          pg.group.position.y = gy;
+          pg.phase = 'LANDED';
+          pg.landAge = 0;
+        }
+      } else {
+        pg.landAge += dt;
+        pg.group.rotation.z = THREE.MathUtils.lerp(pg.group.rotation.z, 0, Math.min(1, dt * 8));
+        pg.group.rotation.x = THREE.MathUtils.lerp(pg.group.rotation.x, 0, Math.min(1, dt * 8));
+        if (pg.landAge < 0.7) {
+          const cf = 1 - pg.landAge / 0.7;
+          pg.chuteGroup.scale.set(1 + (1 - cf) * 0.25, Math.max(0.05, cf), 1 + (1 - cf) * 0.25);
+        } else {
+          pg.chuteGroup.visible = false;
+        }
+        if (pg.landAge > 6.5) {
+          const sf = Math.max(0, 1 - (pg.landAge - 6.5) / 0.9);
+          pg.group.scale.setScalar(Math.max(0.001, sf));
+          if (pg.landAge >= 7.4) {
+            pg.active = false;
+            pg.group.visible = false;
+          }
         }
       }
     }
