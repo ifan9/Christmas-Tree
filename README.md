@@ -8,9 +8,10 @@ Everything lives in a single static `index.html` file with ES module imports via
 
 ## Key Features
 
-- **3D Snowy Village & Aurora** — Procedural 2048×1024 night sky dome with stars, moon, and layered mountains; dual-curtain animated GLSL aurora borealis; cobblestone plaza and winding stone pathways; 3D cottages and a steepled church with glowing windows; snow-capped street lamps, benches, and pines.
-- **Interactive Modes** — Smoothly morph between the assembled **Tree** view, an exploded floating **Galaxy** scatter mode, single-photo **View (Focus)** inspection, and a fullscreen **Memory Gallery** entered via a 3D Rainbow Lights Explosion.
-- **Photo & Wish Card Polaroids** — Supports up to **36** hanging cards (6 starter memories included), client-side image resizing on upload, drag-and-drop onto the viewport, custom **Wish Card** generation (emoji + title + note), **8 festive Polaroid frame themes**, Classic Polaroid mode, Random mode, and a custom hex color picker.
+- **3D Snowy Village & Aurora** — Procedural night sky dome (`4096×2048` desktop / `2048×1024` mobile) with stars, moon, and layered mountains; 3-curtain animated FBM GLSL aurora borealis that smoothly auto-cycles through 4 natural Arctic palettes (`Emerald Oxygen`, `Nordic Teal`, `Violet Substorm`, `Crimson Altitude`); infinite-resolution procedural Voronoi cobblestone plaza, winding main streets, curved house walkways, and fine powdery snow grain; 3D cottages and a steepled church with glowing 6-pane mullioned windows, pure snow gable roofs, and open snow-rimmed chimneys with rising smoke; dimmed warm amber curb street lamps with crimson ribbons and wreaths; benches, snowmen, glowing lighted reindeer, candy-cane stakes, and outer pines clear of all walkways.
+- **Living Village & Santa Flyby** — Walking townsfolk with smooth obstacle avoidance, bench resting, Hot Cocoa & Eggnog cart visits, 5-second fading boot-print snow trails, random greeting bubbles, and 5 singing carolers; dynamic nearby-light ground shadows (`InstancedMesh`) for walkers, street lamps, cottages, pines, benches, cart, snowmen, reindeer, stakes, and carolers; zoom-adaptive 6-point falling snowflake crystals; and Santa's lit sleigh led by glowing red-nosed Rudolph flying overhead with a sparkling pixie-dust ribbon and dropping parachuting presents.
+- **Interactive Modes** — Smoothly morph between the assembled **Tree** view (slow, serene rotation), an exploded floating **Galaxy** scatter mode, single-photo **View (Focus)** inspection, and a fullscreen **Memory Gallery** entered via a 3D Rainbow Lights Explosion.
+- **Photo & Wish Card Polaroids** — Supports up to **36** hanging cards (6 starter 2K memories included, `~2.3 MiB` total), 10 MB per-photo upload cap with a dual-resolution pipeline (`2048px` Gallery display / device-adaptive `1024px` desktop or `512px` mobile 3D card textures), drag-and-drop onto the viewport, custom **Wish Card** generation (emoji + title + note), **8 festive Polaroid frame themes**, Classic Polaroid mode, Random mode, and a custom hex color picker.
 - **Christmas Music Player** — Plays a local MP3 playlist from `music/` with automatic skip-on-error fallback and a button to load MP3 files directly from your device.
 - **Webcam Hand Gestures** — Optional client-side hand tracking via MediaPipe lets you control modes, orbit the tree, cycle photos, and exit the gallery without touching the screen or mouse.
 - **Mobile & Desktop Aware** — Automatically scales pixel ratio, particle counts, foliage density, and camera framing for mobile viewports.
@@ -44,10 +45,11 @@ Open the project folder in VS Code, right-click `index.html`, and select **Open 
 ### Mouse & Touch
 | Action | Effect |
 | :--- | :--- |
-| Drag / 1-finger drag | Orbit around the tree |
-| Scroll / pinch | Zoom in and out |
+| Drag / 1-finger drag | Orbit around the current target |
+| Right-drag / 2-finger drag | Pan horizontally across the snowy village |
+| Scroll / pinch | Cursor- or pinch-directed zoom (`minDistance: 4.2`) to inspect cottages, cart, snowmen & paths; zooming out re-centers toward the tree |
 | Click / tap a Polaroid | Focus (or unfocus) that memory card |
-| Zoom past minimum distance (`8.8`) | Charge the over-zoom bar and trigger the **Rainbow Gallery** explosion |
+| Zoom past `7.2` while centered on the tree (`r < 4.6`) | Charge the over-zoom bar and trigger the **Rainbow Gallery** explosion (exploring village details off-center won't trigger it) |
 | Swipe left / right in Gallery | Previous / next photo |
 | Scroll out or pinch in inside Gallery | Exit back to the Tree |
 | Drag & drop images onto the page | Hang up to 36 photos on the tree |
@@ -75,26 +77,20 @@ Click **Gestures** in the top bar and allow camera access. Gestures use a 4-fram
 ## Customizing Photos, Music & Themes
 
 ### Starter Photos (`photos/`)
-Place up to 6 starter images at `photos/base1.jpg` through `photos/base6.jpg`. To add, rename, or adjust starter cards and default captions, edit `loadStarters()` in [index.html](index.html). Missing starter images gracefully fall back to procedurally rendered emoji greeting cards.
+Place up to 6 starter images at `photos/base1.jpg` through `photos/base6.jpg` (currently compressed to 2K `2048px` max edge with EXIF orientation baked in, `~2.3 MiB` total). Uploaded photos are capped at **10 MB per file**. To add, rename, or adjust starter cards and default captions, edit `loadStarters()` in [index.html](index.html). Missing starter images gracefully fall back to procedurally rendered emoji greeting cards.
 
 ### Music Playlist (`music/`)
-The `PLAYLIST` array in [index.html](index.html) points to `./music/song1.mp3` through `./music/song7.mp3`:
+The `PLAYLIST` array in [index.html](index.html) points to `./music/song1.mp3` through `./music/song5.mp3`:
 
 ```js
 const PLAYLIST = [
   { title: 'All I Want for Christmas Is You', url: './music/song1.mp3' },
-  { title: 'Last Christmas', url: './music/song2.mp3' },
-  { title: 'Jingle Bell Rock', url: './music/song3.mp3' },
+  { title: 'Jingle Bell Rock', url: './music/song2.mp3' },
+  { title: 'Santa Tell Me', url: './music/song3.mp3' },
   { title: "Rockin' Around the Christmas Tree", url: './music/song4.mp3' },
-  { title: 'Santa Tell Me', url: './music/song5.mp3' },
-  { title: "It's the Most Wonderful Time of the Year", url: './music/song6.mp3' },
-  { title: 'Jingle Bells', url: './music/song7.mp3' }
+  { title: 'Let It Snow', url: './music/song5.mp3' }
 ];
 ```
-
-> **Current repository note:** Only `music/song1.mp3`–`music/song5.mp3` are present on disk; `song6.mp3` and `song7.mp3` are missing and are automatically skipped on error by the audio player. See [docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md) for details.
->
-> **Copyright note:** If you publish this project publicly (e.g., on GitHub Pages), replace commercial holiday tracks with royalty-free music or let visitors load their own MP3s via the 🎵 button.
 
 ### Frame Color Themes & Capacity
 - Adjust `MAX_PHOTOS` (default `36`) near the top of the `<script type="module">` block in `index.html`.
@@ -107,13 +103,13 @@ const PLAYLIST = [
 ```text
 Christmas Tree/
 ├── index.html             # Complete application (HTML, CSS, Three.js scene, audio, gestures)
-├── music/                 # Local MP3 playlist assets (~36.5 MB total)
+├── music/                 # Local MP3 playlist assets (~31.3 MiB total)
 │   ├── song1.mp3
 │   ├── song2.mp3
 │   ├── song3.mp3
 │   ├── song4.mp3
 │   └── song5.mp3
-├── photos/                # Starter Polaroid images (~20.7 MB total)
+├── photos/                # Starter 2K Polaroid images (~2.3 MiB total)
 │   ├── base1.jpg
 │   ├── base2.jpg
 │   ├── base3.jpg

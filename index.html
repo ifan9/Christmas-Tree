@@ -352,10 +352,10 @@ const showToast = (m) => { toastEl.textContent = m; toastEl.classList.add('show'
 // --- 1. LOCAL MP3 CHRISTMAS PLAYLIST (./music/song1.mp3 .. ./music/song5.mp3) ---
 const PLAYLIST = [
   { title: 'All I Want for Christmas Is You', url: './music/song1.mp3' },
-  { title: 'Last Christmas', url: './music/song2.mp3' },
-  { title: 'Jingle Bell Rock', url: './music/song3.mp3' },
+  { title: 'Jingle Bell Rock', url: './music/song2.mp3' },
+  { title: 'Santa Tell Me', url: './music/song3.mp3' },
   { title: "Rockin' Around the Christmas Tree", url: './music/song4.mp3' },
-  { title: 'Santa Tell Me', url: './music/song5.mp3' }
+  { title: 'Let It Snow', url: './music/song5.mp3' }
 ];
 const audioBlobUrls = [];
 window.addEventListener('beforeunload', () => { audioBlobUrls.forEach((u) => URL.revokeObjectURL(u)); });
